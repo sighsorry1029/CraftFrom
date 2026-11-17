@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
 
@@ -126,8 +128,7 @@ internal static class ChestCatalog
         var point = chest.transform.position;
         if (zdo.m_uid != entry.Id || !((point - position).sqrMagnitude <= range * range) || chest.IsInUse() || zdo.GetInt(ZDOVars.s_inUse) != 0) return false;
         if (!CheckPrivacy(chest, zdo, playerId)) return false;
-        if (!chest.m_checkGuardStone) return true;
-        return HasWardAccess(point, playerId);
+        return HasWardAccess(point, playerId, chest, chest.m_checkGuardStone);
     }
 
     internal static bool CheckPrivacy(Container chest, ZDO state, long playerId)
@@ -138,16 +139,17 @@ internal static class ChestCatalog
         finally { creatorReadDepth--; }
     }
 
-    internal static bool HasWardAccess(Vector3 point, long playerId)
+    internal static bool HasWardAccess(Vector3 point, long playerId, Component target = null, bool vanilla = true)
     {
         if (playerId == 0L) return false;
-        if (Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == playerId)
+        creatorReadDepth++;
+        try
         {
-            creatorReadDepth++;
-            try { return PrivateArea.CheckAccess(point, 0f, flash: false); }
-            finally { creatorReadDepth--; }
+            if (WardAccess.Check(point, playerId, target) == false) return false;
+            return !vanilla || (Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == playerId
+                ? PrivateArea.CheckAccess(point, 0f, flash: false) : RemoteWards.Allow(point, playerId));
         }
-        return RemoteWards.Allow(point, playerId);
+        finally { creatorReadDepth--; }
     }
 
     private static long CurrentCreator(Piece piece)
@@ -155,6 +157,31 @@ internal static class ChestCatalog
         if (!piece) return 0L;
         var view = PieceView(piece);
         return view && view.IsValid() ? view.GetZDO().GetLong(ZDOVars.s_creator, 0L) : 0L;
+    }
+
+    internal static IEnumerable<CodeInstruction> ScopedCreatorCalls(IEnumerable<CodeInstruction> instructions)
+    {
+        var getter = AccessTools.Method(typeof(Piece), nameof(Piece.GetCreator));
+        var scoped = AccessTools.Method(typeof(ChestCatalog), nameof(ReadCreator));
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(getter)) { instruction.opcode = OpCodes.Call; instruction.operand = scoped; }
+            yield return instruction;
+        }
+    }
+    private static long ReadCreator(Piece piece) => creatorReadDepth > 0 ? CurrentCreator(piece) : piece.GetCreator();
+
+    // Recompile the permission callers too: Mono may already have inlined the
+    // tiny getter while an earlier optional plugin was initializing.
+    [HarmonyPatch]
+    private static class AccessCreatorCalls
+    {
+        private static IEnumerable<MethodBase> TargetMethods()
+        {
+            yield return AccessTools.Method(typeof(Container), "CheckAccess");
+            yield return AccessTools.Method(typeof(Piece), nameof(Piece.IsCreator));
+        }
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => ScopedCreatorCalls(instructions);
     }
 
     [HarmonyPatch(typeof(Piece), nameof(Piece.GetCreator))]
@@ -198,6 +225,8 @@ internal static class ChestCatalog
     internal static IReadOnlyList<Container> Nearby(Player player)
     {
         if (!player) return Array.Empty<Container>();
+        CarriedContainers.Read(player);
+        DrawerStorage.Nearby(player);
         var inventory = player.GetInventory();
         if (!ReferenceEquals(playerInventory, inventory))
         {

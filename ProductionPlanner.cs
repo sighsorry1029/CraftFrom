@@ -14,7 +14,7 @@ internal static class ProductionAccess
             !(station is Behaviour behaviour) || !behaviour.isActiveAndEnabled || playerId == 0) return false;
         var view = ProductionFacilities.View(station);
         return view && view.IsValid() && (station.transform.position - position).sqrMagnitude <= 25f &&
-            ChestCatalog.HasWardAccess(station.transform.position, playerId);
+            ChestCatalog.HasWardAccess(station.transform.position, playerId, station);
     }
 }
 
@@ -129,7 +129,7 @@ internal static class ProductionPlanner
     internal static List<ProductionDebit> PlanStation(Player player, Component station, bool fuel,
         IReadOnlyList<Container> chests, int limit, ItemDrop.ItemData selected = null)
     {
-        if (!(station is Turret turret)) return Plan(player, Inputs(station, fuel), chests, limit, selected);
+        if (!(station is Turret turret)) return Plan(player, Inputs(station, fuel), chests, limit, selected, origin: station.transform.position);
         if (!Supports(station, fuel) || limit <= 0) return new List<ProductionDebit>();
         ItemDrop chosen;
         if (selected != null)
@@ -137,18 +137,20 @@ internal static class ProductionPlanner
             if (!Accepts(station, fuel, selected)) return new List<ProductionDebit>();
             chosen = turret.m_allowedAmmo.Select(a => a.m_ammo).FirstOrDefault(a => Matches(selected, a));
         }
-        else chosen = Plan(player, Inputs(station, fuel), chests, 1, filter: item => AutomaticAmmo(turret, item)).FirstOrDefault()?.Input;
+        else chosen = Plan(player, Inputs(station, fuel), chests, 1, filter: item => AutomaticAmmo(turret, item),
+            origin: station.transform.position).FirstOrDefault()?.Input;
         if (!chosen) return new List<ProductionDebit>();
         // Native GetAmmoType can be fixed by m_defaultAmmo. Another allowed item
         // is accepted once while empty, but cannot continue after that first unit.
         if (turret.GetAmmo() <= 0 && turret.m_defaultAmmo && turret.m_defaultAmmo.name != chosen.name) limit = Math.Min(limit, 1);
-        return Plan(player, new[] { chosen }, chests, limit, selected, selected == null ? item => AutomaticAmmo(turret, item) : null);
+        return Plan(player, new[] { chosen }, chests, limit, selected, selected == null ? item => AutomaticAmmo(turret, item) : null,
+            station.transform.position);
     }
 
     // One ordering shared by preview and payment: backpack grid first. Chest-only
     // inputs retain conversion order, then station-distance source order and grid order.
     internal static List<ProductionDebit> Plan(Player player, ItemDrop[] inputs, IReadOnlyList<Container> chests,
-        int limit, ItemDrop.ItemData selected = null, Func<ItemDrop.ItemData, bool> filter = null)
+        int limit, ItemDrop.ItemData selected = null, Func<ItemDrop.ItemData, bool> filter = null, Vector3? origin = null)
     {
         var result = new List<ProductionDebit>();
         if (!player || limit <= 0) return result;
@@ -163,14 +165,20 @@ internal static class ProductionPlanner
         var seen = new HashSet<ItemDrop.ItemData>();
         var grids = new Dictionary<Inventory, List<ItemDrop.ItemData>>();
         Take(hand, null, inputs, null, grids, seen, result, ref limit, filter);
+        var sources = MaterialSources.Read(player, chests, origin ?? player.transform.position)
+            .Where(s => s.Inventory != hand).ToArray();
+        foreach (var source in sources)
+            if (!MaterialSources.IsWorld(source.Inventory, source.Chest))
+                Take(source.Inventory, source.Chest, inputs, null, grids, seen, result, ref limit, filter);
         foreach (var input in inputs)
         {
             if (limit <= 0) break;
-            if (!input || !player.IsKnownMaterial(input.m_itemData.m_shared.m_name)) continue;
-            foreach (var chest in chests)
+            if (!input) continue;
+            foreach (var source in sources)
             {
                 if (limit <= 0) break;
-                if (chest) Take(chest.GetInventory(), chest, inputs, input, grids, seen, result, ref limit, filter);
+                if (MaterialSources.IsWorld(source.Inventory, source.Chest) && player.IsKnownMaterial(input.m_itemData.m_shared.m_name))
+                    Take(source.Inventory, source.Chest, inputs, input, grids, seen, result, ref limit, filter);
             }
         }
         return result;
@@ -193,7 +201,7 @@ internal static class ProductionPlanner
         foreach (var item in items)
         {
             if (remaining <= 0) break;
-            if (!Eligible(item) || seen.Contains(item) || filter != null && !filter(item)) continue;
+            if (!Eligible(item) || seen.Contains(item) || !MaterialSources.Allows(inventory, item) || filter != null && !filter(item)) continue;
             var input = onlyInput ? (Matches(item, onlyInput) ? onlyInput : null) : inputs.FirstOrDefault(candidate => Matches(item, candidate));
             if (!input) continue;
             seen.Add(item);

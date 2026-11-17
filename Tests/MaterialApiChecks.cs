@@ -55,7 +55,7 @@ internal static class MaterialApiChecks
             (nameof(ReplacingPolicyKeepsEarlierPrefabsProtected), ReplacingPolicyKeepsEarlierPrefabsProtected)
         };
         int passed = 0;
-        foreach (var test in cases)
+        foreach (var test in cases.Concat(CompatibilityChecks.Cases()))
         {
             Fixture fixture = null;
             IEnumerator steps = null;
@@ -610,7 +610,7 @@ internal static class MaterialApiChecks
         if (!condition) throw new InvalidOperationException(message);
     }
 
-    private sealed class Result
+    internal sealed class Result
     {
         internal int Calls, Units;
         internal string Status;
@@ -633,7 +633,7 @@ internal static class MaterialApiChecks
         }
     }
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         private static readonly MethodInfo AddAt = AccessTools.DeclaredMethod(typeof(Inventory), "AddItem",
             new[] { typeof(ItemDrop.ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) });
@@ -690,7 +690,7 @@ internal static class MaterialApiChecks
             ChestCatalog.Invalidate();
         }
 
-        private GameObject Spawn(GameObject prefab, Vector3 point)
+        internal GameObject Spawn(GameObject prefab, Vector3 point)
         {
             Check(prefab, "Native material fixture prefab is missing");
             var instance = UnityEngine.Object.Instantiate(prefab, point, Quaternion.identity);

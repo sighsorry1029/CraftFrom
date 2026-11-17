@@ -220,6 +220,7 @@ internal static class ChestAuthority
     {
         if (!instance) return null;
         var chest = instance.GetComponent<Container>();
+        var drawer = DrawerStorage.Find(instance);
         var cooking = instance.GetComponent<CookingStation>();
         var smelter = instance.GetComponent<Smelter>();
         var fireplace = instance.GetComponent<Fireplace>();
@@ -234,8 +235,9 @@ internal static class ChestAuthority
             if (ProductionFacilities.View(candidate) == view) { shield = candidate; ++shields; }
         // One network object must have one supported authority role.
         if ((chest ? 1 : 0) + (cooking ? 1 : 0) + (smelter ? 1 : 0) + (fireplace ? 1 : 0) +
-            (fermenter ? 1 : 0) + (turret ? 1 : 0) + shields != 1) return null;
+            (fermenter ? 1 : 0) + (turret ? 1 : 0) + (drawer ? 1 : 0) + shields != 1) return null;
         if (chest) return chest;
+        if (drawer) return drawer;
         return cooking ? (Component)cooking : smelter ? (Component)smelter : fireplace ? (Component)fireplace :
             fermenter ? (Component)fermenter : turret ? (Component)turret : shield;
     }
@@ -243,7 +245,7 @@ internal static class ChestAuthority
     private static ZDO State(Component target)
     {
         if (!target) return null;
-        var view = target is Container chest ? ChestCatalog.View(chest) :
+        var view = DrawerStorage.IsDrawer(target) ? DrawerStorage.View(target) : target is Container chest ? ChestCatalog.View(chest) :
             IsStation(target) ? ProductionFacilities.View(target) : null;
         return view && view.IsValid() ? view.GetZDO() : null;
     }
@@ -275,6 +277,7 @@ internal static class ChestAuthority
                     MaterialPolicies.DestinationAllowed(chest, playerId);
             return ChestCatalog.CanUse(chest, position, playerId, LimitFor(source));
         }
+        if (DrawerStorage.IsDrawer(target)) return DrawerStorage.CanUse(target, position, playerId, LimitFor(source));
         return IsStation(target) && source != 0 && ZNet.instance &&
             (source == ZNet.GetUID() || PeerRanges.ContainsKey(source)) &&
             (target.transform.position - position).sqrMagnitude <= StationRange * StationRange &&
@@ -297,7 +300,7 @@ internal static class ChestAuthority
     }
 
     internal static void Acquire(Player player, IReadOnlyList<Container> chests, Action<bool> finished, Component station = null,
-        bool cookingCollection = false)
+        bool cookingCollection = false, IEnumerable<Inventory> inventories = null)
     {
         if (pending != null || executing != null || !player || player != Player.m_localPlayer || player.IsDead())
         {
@@ -317,6 +320,9 @@ internal static class ChestAuthority
                 return;
             }
         }
+        if (inventories != null)
+            foreach (var target in MaterialSources.Targets(inventories))
+                if (!AddClaim(attempt, target)) { finished(false); return; }
         if (!ReferenceEquals(station, null) && (!IsStation(station) || !AddClaim(attempt, station)))
         {
             finished(false);
@@ -340,7 +346,8 @@ internal static class ChestAuthority
                 {
                     Nonce = attempt.Nonce, Character = attempt.Character, Chest = pair.Key,
                     Generation = claim.Generation, Expiry = expiry,
-                    DataRevision = cookingCollection && claim.Target is CookingStation ? BulkCookingRemoval :
+                    DataRevision = DrawerStorage.IsDrawer(claim.Target) ? 3u :
+                        cookingCollection && claim.Target is CookingStation ? BulkCookingRemoval :
                         claim.Target is Container && MaterialPolicies.IsProtected(claim.Target.gameObject) ? 1u : 0u
                 });
         }
@@ -393,7 +400,8 @@ internal static class ChestAuthority
                 var component = ResolveTarget(prefab);
                 bool protectedDestination = component is Container && MaterialPolicies.IsProtected(prefab);
                 bool roleMatches = ValidRequestRole(transfer.DataRevision, component, protectedDestination);
-                float range = component is Container ? (protectedDestination ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
+                float range = DrawerStorage.IsDrawer(component) ? Mathf.Min(peerRange, LimitFor(to)) :
+                    component is Container ? (protectedDestination ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
                     IsStation(component) ? StationRange : 0;
                 if (!roleMatches || actor == null || target == null || !(range > 0 && (target.GetPosition() - actor.GetPosition()).sqrMagnitude <= range * range))
                 {
@@ -544,6 +552,9 @@ internal static class ChestAuthority
     // Rollback must not reload debited serialized data over restored ItemData.
     // Check the exact ownership generation without invoking Inventory.Load.
     internal static bool HasTransactionAuthority(Container chest)
+        => HasTransactionAuthority((Component)chest);
+
+    internal static bool HasTransactionAuthority(Component chest)
     {
         var state = State(chest);
         return state != null && state.IsOwner() && executing != null &&
@@ -583,6 +594,7 @@ internal static class ChestAuthority
 
     private static bool Refresh(Component target, bool force = false)
     {
+        if (DrawerStorage.IsDrawer(target)) return DrawerStorage.Refresh(target);
         if (!(target is Container chest)) return target && IsStation(target);
         try
         {
@@ -682,7 +694,7 @@ internal static class ChestAuthority
         var state = __instance.GetZDO();
         if (state == null || !Unverified.ContainsKey(state.m_uid)) return;
         var target = ResolveTarget(__instance.gameObject);
-        if ((IsStation(target) || target is Container chest && MaterialPolicies.IsProtected(chest.gameObject)) &&
+        if ((IsStation(target) || DrawerStorage.IsDrawer(target) || target is Container chest && MaterialPolicies.IsProtected(chest.gameObject)) &&
             RequiresProof(target)) __result = false;
     }
 
@@ -758,8 +770,9 @@ internal static class ChestAuthority
     }
 
     private static bool ValidRequestRole(uint role, Component target, bool protectedDestination) =>
+        role == 3u ? DrawerStorage.IsDrawer(target) :
         role == BulkCookingRemoval ? target is CookingStation && Plugin.CollectionPatchesReady :
-        role <= 1 && (role == 1) == protectedDestination;
+        role <= 1 && !DrawerStorage.IsDrawer(target) && (role == 1) == protectedDestination;
 
     internal static void Cancel() => Complete(false);
 

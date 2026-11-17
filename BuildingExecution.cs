@@ -25,6 +25,7 @@ internal static class BuildingExecution
         internal string[] Costs;
         internal Container[] Sources;
         internal SourceChoice[] Choices;
+        internal Inventory[] Inventories;
         internal float Deadline;
         internal bool Waiting, Ready;
     }
@@ -213,6 +214,7 @@ internal static class BuildingExecution
                 Player = player, Character = player.GetZDOID(), Piece = piece, Tool = RightItem(player),
                 Ghost = ghost, Position = ghost.transform.position, Rotation = ghost.transform.rotation,
                 Costs = Costs(piece), Choices = plan.CaptureChoices(),
+                Inventories = plan.Debits.Select(d => d.Inventory).Distinct().ToArray(),
                 Sources = sources.Where(c => plan.Debits.Any(d => d.Chest == c)).ToArray(),
                 Deadline = Time.realtimeSinceStartup + 8f
             };
@@ -235,7 +237,7 @@ internal static class BuildingExecution
                 if (!inCall) { request.Ready = true; return; }
                 pending = null;
                 result = Run(request);
-            });
+            }, inventories: request.Inventories);
         }
         catch (Exception error)
         {
@@ -251,7 +253,7 @@ internal static class BuildingExecution
         if (!BuildingContracts.Verify(true) || !Valid(request) || request.Sources.Any(c => !ChestAuthority.Ready(c))) return false;
         var plan = BuildingPlanner.Plan(request.Player, request.Piece, request.Sources);
         if (plan == null || !plan.MatchesChoices(request.Choices)) { Missing(request.Player); return false; }
-        var snapshots = plan.Debits.Select(d => d.Inventory).Distinct().Select(i => new InventorySnapshot(i)).ToArray();
+        var snapshots = MaterialSources.Snapshots(plan.Debits.Select(d => d.Inventory), request.Player);
         var execution = new Execution { Request = request, Cheated = plan.Debits.Any(d => d.Item.m_cheated) };
         executing = execution;
         try
@@ -262,7 +264,8 @@ internal static class BuildingExecution
                 int remaining = debit.Item.m_stack - debit.Amount;
                 if (request.Sources.Any(c => !ChestAuthority.Ready(c)) || debit.Amount <= 0 ||
                     debit.Item.m_stack < debit.Amount || !debit.Inventory.ContainsItem(debit.Item) ||
-                    !debit.Inventory.RemoveItem(debit.Item, debit.Amount))
+                    !MaterialSources.Ready(debit.Inventory, debit.Chest) ||
+                    !MaterialSources.Remove(debit.Inventory, debit.Item, debit.Amount))
                     throw new InvalidOperationException("Building ingredients changed before payment.");
                 if (remaining == 0 ? debit.Inventory.ContainsItem(debit.Item) :
                     !debit.Inventory.ContainsItem(debit.Item) || debit.Item.m_stack != remaining)

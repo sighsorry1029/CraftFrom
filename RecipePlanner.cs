@@ -85,14 +85,14 @@ internal static class RecipePlanner
             foreach (var item in inventory.GetAllItemsInGridOrder())
             {
                 var name = item?.m_shared?.m_name;
-                if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel) continue;
+                if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel || !MaterialSources.Allows(inventory, item)) continue;
                 if (!ByName.TryGetValue(name, out var qualities))
                     ByName.Add(name, qualities = new SortedDictionary<int, Stock>());
                 if (!qualities.TryGetValue(item.m_quality, out var stock))
                     qualities.Add(item.m_quality, stock = new Stock());
                 stock.Stacks.Add(new Debit(inventory, chest, item, item.m_stack));
                 stock.Total += item.m_stack;
-                if (!chest)
+                if (!MaterialSources.IsWorld(inventory, chest))
                 {
                     stock.OnHand += item.m_stack;
                     PlayerStacks[item] = stock;
@@ -109,6 +109,7 @@ internal static class RecipePlanner
 
     private static Supply display;
     private static Player displayPlayer;
+    private static ItemDrop.ItemData displayExcluded;
     private static long displayRevision;
     private static long displayOrderingRevision;
     private static int displayWorld;
@@ -118,37 +119,33 @@ internal static class RecipePlanner
     {
         display = null;
         displayPlayer = null;
+        displayExcluded = null;
         DisplayPlans.Clear();
     }
 
-    private static Supply Read(Player player, IReadOnlyList<Container> chests)
+    private static Supply Read(Player player, IReadOnlyList<Container> chests, ItemDrop.ItemData excluded)
     {
         var result = new Supply();
-        var inventory = player.GetInventory();
-        var visited = new HashSet<Inventory> { inventory };
-        result.Add(inventory, null);
-        for (int i = 0; i < chests.Count; ++i)
-        {
-            Container chest = chests[i];
-            if (!chest) continue;
-            var contents = chest.GetInventory();
-            if (contents != null && visited.Add(contents)) result.Add(contents, chest);
-        }
+        var station = player.GetCurrentCraftingStation();
+        foreach (var source in MaterialSources.Read(player, chests, station ? station.transform.position : player.transform.position))
+            if (excluded == null || !ReferenceEquals(MaterialSources.Find(source.Inventory)?.Parent, excluded))
+                result.Add(source.Inventory, source.Chest);
         return result;
     }
 
-    private static Supply DisplaySupply(Player player)
+    private static Supply DisplaySupply(Player player, ItemDrop.ItemData excluded)
     {
         var chests = ChestCatalog.Nearby(player, player.GetCurrentCraftingStation());
-        if (display == null || !ReferenceEquals(displayPlayer, player) ||
+        if (display == null || !ReferenceEquals(displayPlayer, player) || !ReferenceEquals(displayExcluded, excluded) ||
             displayRevision != ChestCatalog.Revision || displayOrderingRevision != ChestCatalog.OrderingRevision ||
             displayWorld != Game.m_worldLevel)
         {
-            display = Read(player, chests);
+            display = Read(player, chests, excluded);
             displayRevision = ChestCatalog.Revision;
             displayOrderingRevision = ChestCatalog.OrderingRevision;
             displayWorld = Game.m_worldLevel;
             displayPlayer = player;
+            displayExcluded = excluded;
             DisplayPlans.Clear();
         }
         return display;
@@ -156,7 +153,7 @@ internal static class RecipePlanner
 
     private static Quote GetQuote(Player player, Recipe recipe, int quality, int multiplier, ItemDrop.ItemData excluded)
     {
-        var supply = DisplaySupply(player);
+        var supply = DisplaySupply(player, excluded);
         var station = player.GetCurrentCraftingStation();
         bool upgrader = station && station.m_upgrader;
         var key = (recipe, quality, multiplier, upgrader, excluded);
@@ -267,7 +264,7 @@ internal static class RecipePlanner
         IReadOnlyList<Container> chests, ItemDrop.ItemData excluded = null)
     {
         var station = player.GetCurrentCraftingStation();
-        return Build(player, recipe, quality, multiplier, excluded, Read(player, chests), station && station.m_upgrader, null);
+        return Build(player, recipe, quality, multiplier, excluded, Read(player, chests, excluded), station && station.m_upgrader, null);
     }
 
     private static CraftPlan Build(Player player, Recipe recipe, int quality, int multiplier, ItemDrop.ItemData excluded, Supply supply,

@@ -116,6 +116,10 @@ internal sealed class Plugin : BaseUnityPlugin
 
     private void Start()
     {
+        CarriedContainers.Install();
+        DrawerStorage.Install();
+        WardAccess.Install();
+        EpicLootMaterials.Install();
         if (HoverPatchesReady) StationFreydisTime.Install(hoverPatches);
     }
 
@@ -137,11 +141,13 @@ internal sealed class Plugin : BaseUnityPlugin
         StationHoverTime.Reset();
         StationHoverQueries.Reset();
         MaterialOperations.Reset();
+        EpicLootMaterials.Reset();
         CraftExecution.Cancel();
         ProductionExecution.Cancel();
         ChestAuthority.Reset();
         ChestCatalog.Reset();
         CraftingDisplay.Reset();
+        MaterialSources.Reset();
     }
 
     private void OnDestroy()
@@ -155,5 +161,8 @@ internal sealed class Plugin : BaseUnityPlugin
         collectionPatches?.UnpatchSelf();
         buildingPatches?.UnpatchSelf();
         patches?.UnpatchSelf();
+        DrawerStorage.Uninstall();
+        EpicLootMaterials.Uninstall();
+        WardAccess.Uninstall();
     }
 }

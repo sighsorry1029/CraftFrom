@@ -242,17 +242,7 @@ internal static class MaterialOperations
         item.m_worldLevel >= Game.m_worldLevel && (!plain || Plain(item));
 
     private static IEnumerable<(Inventory inventory, Container chest)> Inventories(Player player, IEnumerable<Container> chests)
-    {
-        var seen = new HashSet<Inventory>();
-        var bag = player.GetInventory();
-        if (bag != null && seen.Add(bag)) yield return (bag, null);
-        foreach (var chest in chests)
-        {
-            if (!chest || !MaterialPolicies.SourceAllowed(chest)) continue;
-            var inventory = chest.GetInventory();
-            if (inventory != null && seen.Add(inventory)) yield return (inventory, chest);
-        }
-    }
+        => MaterialSources.Read(player, chests.ToArray(), player.transform.position, byDistance: false);
 
     private static Plan PlanFor(Player player, KeyValuePair<string, int>[] costs, IEnumerable<Container> chests,
         Func<ItemDrop.ItemData, bool> filter, bool partial)
@@ -264,11 +254,12 @@ internal static class MaterialOperations
             int remaining = cost.Value;
             foreach (var source in inventories)
             {
-                var items = source.inventory.GetAllItems().Where(i => Eligible(i, cost.Key, partial))
+                var items = source.inventory.GetAllItems().Where(i => Eligible(i, cost.Key, partial) && MaterialSources.Allows(source.inventory, i))
                     .OrderBy(i => i.m_quality).ToArray();
                 foreach (var item in items)
                 {
-                    if (source.chest ? !player.IsKnownMaterial(item.m_shared.m_name) : filter != null && !filter(item)) continue;
+                    if (MaterialSources.IsWorld(source.inventory, source.chest) ?
+                        !player.IsKnownMaterial(item.m_shared.m_name) : filter != null && !filter(item)) continue;
                     int take = Math.Min(remaining, item.m_stack);
                     if (take <= 0) break;
                     result.Debits.Add(new Debit(source.inventory, source.chest, item, take));
@@ -405,7 +396,7 @@ internal static class MaterialOperations
                     Finish(request, request.Committed > 0 ? "committed" : "empty");
                 }
                 catch (Exception error) { Fail(request, error); }
-            });
+            }, inventories: preliminary.Debits.Select(d => d.Inventory));
         }
         catch (Exception error) { Fail(request, error); }
         return request;
@@ -488,14 +479,14 @@ internal static class MaterialOperations
                     if (!request.Done) Finish(request, accepted ? (total > 0 ? "committed" : "empty") : request.Cancelled ? "cancelled" : "failed");
                 }
                 catch (Exception error) { Fail(request, error); }
-            });
+            }, inventories: preliminary.Debits.Select(d => d.Inventory));
         }
         catch (Exception error) { Fail(request, error); }
         return request;
     }
 
-    private static InventorySnapshot[] Snapshots(Plan plan) => plan.Debits.Select(d => d.Inventory).Distinct()
-        .Select(i => new InventorySnapshot(i)).ToArray();
+    private static InventorySnapshot[] Snapshots(Plan plan) =>
+        MaterialSources.Snapshots(plan.Debits.Select(d => d.Inventory), Player.m_localPlayer);
 
     private static void RestoreSources(Plan plan, InventorySnapshot[] snapshots)
     {
@@ -510,10 +501,10 @@ internal static class MaterialOperations
     {
         foreach (var debit in plan.Debits)
         {
-            if (debit.Chest && !ChestAuthority.Ready(debit.Chest)) throw new InvalidOperationException("Material source lost authority.");
+            if (!MaterialSources.Ready(debit.Inventory, debit.Chest)) throw new InvalidOperationException("Material source lost authority.");
             int remaining = debit.Item.m_stack - debit.Amount;
             if (debit.Amount <= 0 || !debit.Inventory.ContainsItem(debit.Item) || debit.Item.m_stack < debit.Amount ||
-                !debit.Inventory.RemoveItem(debit.Item, debit.Amount)) throw new InvalidOperationException("Material stack changed.");
+                !MaterialSources.Remove(debit.Inventory, debit.Item, debit.Amount)) throw new InvalidOperationException("Material stack changed.");
             if (remaining == 0 ? debit.Inventory.ContainsItem(debit.Item) :
                 !debit.Inventory.ContainsItem(debit.Item) || debit.Item.m_stack != remaining)
                 throw new InvalidOperationException("Material removal did not preserve the expected stack delta.");

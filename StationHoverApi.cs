@@ -173,7 +173,7 @@ internal static class StationHoverQueries
         {
             int index = byItem[debit.Input];
             available[index] = AddClamped(available[index], debit.Amount);
-            if (!debit.Chest) backpack[index] = AddClamped(backpack[index], debit.Amount);
+            if (!MaterialSources.IsWorld(debit.Inventory, debit.Chest)) backpack[index] = AddClamped(backpack[index], debit.Amount);
             int take = Math.Min(limit, debit.Amount);
             if (take <= 0) continue;
             if (next < 0) next = index;

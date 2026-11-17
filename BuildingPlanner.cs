@@ -79,19 +79,15 @@ internal static class BuildingPlanner
                 string name = item?.m_shared?.m_name;
                 if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel ||
                     !remaining.TryGetValue(name, out int needed) || needed <= 0 || !visitedItems.Add(item) ||
-                    chest && !player.IsKnownMaterial(name)) continue;
+                    !MaterialSources.Allows(inventory, item) || MaterialSources.IsWorld(inventory, chest) && !player.IsKnownMaterial(name)) continue;
                 int take = Math.Min(needed, item.m_stack);
                 result.Debits.Add(new Debit(inventory, chest, item, take));
                 remaining[name] = needed - take;
             }
         }
 
-        Take(player.GetInventory(), null);
-        for (int i = 0; i < chests.Count; ++i)
-        {
-            var chest = chests[i];
-            if (chest && MaterialPolicies.SourceAllowed(chest)) Take(chest.GetInventory(), chest);
-        }
+        foreach (var source in MaterialSources.Read(player, chests, player.transform.position))
+            Take(source.Inventory, source.Chest);
         return remaining.Values.Any(amount => amount > 0) ? null : result;
     }
 
@@ -113,15 +109,15 @@ internal static class BuildingPlanner
             foreach (var item in contents.GetAllItems())
             {
                 string name = item?.m_shared?.m_name;
-                if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel || !visitedItems.Add(item)) continue;
+                if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel || !visitedItems.Add(item) ||
+                    !MaterialSources.Allows(contents, item)) continue;
                 DisplayStock.TryGetValue(name, out var stock);
                 DisplayStock[name] = chest ? new Stock(stock.Backpack, stock.Chests + item.m_stack) :
                     new Stock(stock.Backpack + item.m_stack, stock.Chests);
             }
         }
-        Add(inventory, false);
-        foreach (var chest in chests)
-            if (chest && MaterialPolicies.SourceAllowed(chest)) Add(chest.GetInventory(), true);
+        foreach (var source in MaterialSources.Read(player, chests, player.transform.position))
+            Add(source.Inventory, MaterialSources.IsWorld(source.Inventory, source.Chest));
         displayPlayer = player;
         displayInventory = inventory;
         displayRevision = ChestCatalog.Revision;

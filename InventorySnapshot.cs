@@ -105,10 +105,20 @@ internal sealed class InventorySnapshot
             dirty.Add(snapshot.inventory);
         }
         // Restore all inventories before a change callback can inspect another one.
-        foreach (var inventory in dirty)
+        Exception persistenceFailure = null;
+        var external = dirty.Select(MaterialSources.Find).Where(s => s != null).Distinct().ToArray();
+        foreach (var source in external) source.Mutating = true;
+        try
         {
-            try { Changed(inventory, false, false); }
-            catch (Exception ex) { Plugin.Log.LogError($"Inventory rollback notification failed. {ex}"); }
+            foreach (var inventory in dirty)
+            {
+                try { Changed(inventory, false, false); }
+                catch (Exception ex) { Plugin.Log.LogError($"Inventory rollback notification failed. {ex}"); }
+                try { MaterialSources.Restored(inventory); }
+                catch (Exception ex) { persistenceFailure ??= ex; }
+            }
         }
+        finally { foreach (var source in external) source.Mutating = false; }
+        if (persistenceFailure != null) throw new InvalidOperationException("An external inventory could not persist its restored contents.", persistenceFailure);
     }
 }

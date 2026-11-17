@@ -284,7 +284,7 @@ internal static class ProductionExecution
                     for (int i = 0; i < debit.Amount; ++i)
                         if (!RunOne(station, player, debit, fuel, automatic)) return;
                 }
-            }, station);
+            }, station, inventories: plan.Select(d => d.Inventory));
         }
         catch (Exception error)
         {
@@ -315,11 +315,11 @@ internal static class ProductionExecution
 
     private static bool RunOne(Component station, Player player, ProductionDebit debit, bool fuel, bool automatic)
     {
-        if (!ChestAuthority.Ready(station) || (debit.Chest && !ChestAuthority.Ready(debit.Chest)) ||
+        if (!ChestAuthority.Ready(station) || !MaterialSources.Ready(debit.Inventory, debit.Chest) ||
             ProductionPlanner.Capacity(station, fuel) < 1 || !ProductionPlanner.Eligible(debit.Item) ||
             !debit.Inventory.ContainsItem(debit.Item) || !ProductionPlanner.Accepts(station, fuel, debit.Item, automatic) || !ContextValid(station, automatic)) return false;
         var state = ProductionFacilities.View(station).GetZDO();
-        var inventory = new InventorySnapshot(debit.Inventory);
+        var inventories = MaterialSources.Snapshots(new[] { debit.Inventory }, player);
         var snapshot = new StationSnapshot(state);
         var restoreRuntime = ProductionFacilities.CaptureRuntime(station);
         float oldFuel = ProductionFacilities.Fuel(station);
@@ -357,7 +357,7 @@ internal static class ProductionExecution
                     finally
                     {
                         try { restoreRuntime(); }
-                        finally { InventorySnapshot.RestoreAll(new[] { inventory }); }
+                        finally { InventorySnapshot.RestoreAll(inventories); }
                     }
                 }
             }
@@ -396,12 +396,13 @@ internal static class ProductionExecution
         if (active == null) return inventory.RemoveItem(item, amount);
         var debit = active.Debit;
         if (active.Paid || amount != 1 || item != debit.Item || !ChestAuthority.Ready(active.Station) ||
-            (debit.Chest && !ChestAuthority.Ready(debit.Chest)) || !debit.Inventory.ContainsItem(item) || item.m_stack < 1)
+            !MaterialSources.Ready(debit.Inventory, debit.Chest) || !debit.Inventory.ContainsItem(item) || item.m_stack < 1)
             throw new InvalidOperationException("Production payment changed before commit.");
-        bool removed = debit.Inventory.RemoveItem(item, 1);
+        bool removed = MaterialSources.Remove(debit.Inventory, item, 1);
         // RemoveItem callbacks are allowed to throw; RunOne's snapshot restores both sides.
         if (!removed) throw new InvalidOperationException("Production ingredient disappeared.");
-        if (!ChestAuthority.Ready(active.Station) || (debit.Chest && !ChestAuthority.Ready(debit.Chest)) ||
+        if (debit.Chest) MaterialSources.Persist(debit.Inventory, debit.Chest);
+        if (!ChestAuthority.Ready(active.Station) || !MaterialSources.Ready(debit.Inventory, debit.Chest) ||
             ProductionPlanner.Capacity(active.Station, active.Fuel) < 1 ||
             !ProductionPlanner.Accepts(active.Station, active.Fuel, item, active.Automatic) || !ContextValid(active.Station, active.Automatic))
             throw new InvalidOperationException("Production authority or capacity changed during payment notification.");

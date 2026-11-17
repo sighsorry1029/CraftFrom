@@ -91,7 +91,7 @@ internal static class CraftExecution
                     return;
                 }
                 Run(gui, player, current, upgrade);
-            });
+            }, inventories: plan.Debits.Select(d => d.Inventory));
         }
         catch
         {
@@ -107,8 +107,7 @@ internal static class CraftExecution
 
     private static void Run(InventoryGui gui, Player player, CraftPlan plan, ItemDrop.ItemData upgrade)
     {
-        var snapshots = plan.Debits.Select(d => d.Inventory).Append(player.GetInventory()).Distinct()
-            .Select(i => new InventorySnapshot(i)).ToArray();
+        var snapshots = MaterialSources.Snapshots(plan.Debits.Select(d => d.Inventory), player);
         bool equipped = upgrade != null && player.IsItemEquiped(upgrade);
         paid = false;
         executing = plan;
@@ -197,8 +196,9 @@ internal static class CraftExecution
         if (committed) throw new InvalidOperationException("Craft payment was invoked twice.");
         foreach (var debit in plan.Debits)
         {
-            if (debit.Amount <= 0 || debit.Item.m_stack < debit.Amount || !debit.Inventory.ContainsItem(debit.Item) ||
-                !debit.Inventory.RemoveItem(debit.Item, debit.Amount))
+            if (MaterialSources.Find(debit.Inventory)?.Ready() == false || debit.Amount <= 0 ||
+                debit.Item.m_stack < debit.Amount || !debit.Inventory.ContainsItem(debit.Item) ||
+                !MaterialSources.Remove(debit.Inventory, debit.Item, debit.Amount))
                 throw new InvalidOperationException("The reserved ingredient is no longer available.");
         }
         committed = true;

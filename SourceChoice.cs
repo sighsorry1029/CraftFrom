@@ -15,6 +15,8 @@ internal sealed class SourceChoice
     private string inputName;
     private int amount;
     private byte[] itemState;
+    private ItemDrop.ItemData parent;
+    private Component extraTarget;
 
     internal static SourceChoice Capture(Inventory inventory, Container chest, ItemDrop.ItemData item, int amount, string inputName)
     {
@@ -27,16 +29,20 @@ internal sealed class SourceChoice
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         var data = new ZPackage();
         copy.Save(data);
-        var view = chest ? chest.GetComponent<ZNetView>() : null;
+        var extra = MaterialSources.Find(inventory);
+        var view = chest ? chest.GetComponent<ZNetView>() : extra?.Target ? extra.Target.GetComponent<ZNetView>() : null;
         return new SourceChoice
         {
             inventory = inventory, chest = chest, amount = amount, inputName = inputName,
             sourceId = view && view.IsValid() ? view.GetZDO().m_uid : ZDOID.None,
+            parent = extra?.Parent, extraTarget = extra?.Target,
             itemState = data.GetArray()
         };
     }
 
     internal bool Matches(SourceChoice other) => other != null &&
-        ReferenceEquals(inventory, other.inventory) && ReferenceEquals(chest, other.chest) && sourceId == other.sourceId &&
+        (ReferenceEquals(inventory, other.inventory) || parent != null && ReferenceEquals(parent, other.parent)) &&
+        ReferenceEquals(parent, other.parent) && ReferenceEquals(extraTarget, other.extraTarget) &&
+        ReferenceEquals(chest, other.chest) && sourceId == other.sourceId &&
         amount == other.amount && inputName == other.inputName && itemState.SequenceEqual(other.itemState);
 }
