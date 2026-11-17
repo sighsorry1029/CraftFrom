@@ -66,35 +66,30 @@ internal static class ProductionExecution
             {
                 OwnHook(Ore, nameof(OrePrefix), true);
                 OwnHook(SmelterFuel, nameof(SmelterFuelPrefix), true);
-                PaymentBoundary(Ore, nameof(OrePayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay)));
-                FuelBoundary(SmelterFuel, nameof(SmelterFuelPayment));
+                PaymentBoundary(Ore, nameof(OrePayment));
+                PaymentBoundary(SmelterFuel, nameof(SmelterFuelPayment));
             }
             else if (station is Fireplace)
             {
                 OwnHook(AccessTools.DeclaredMethod(typeof(Fireplace), nameof(Fireplace.Interact)), nameof(FireplaceInteractPrefix), true);
                 OwnHook(FireplaceUse, nameof(FireplaceUsePrefix), true);
-                PaymentBoundary(FireplaceUse, nameof(FireplacePayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay)));
+                PaymentBoundary(FireplaceUse, nameof(FireplacePayment));
             }
             else if (station is Fermenter)
             {
                 OwnHook(AccessTools.DeclaredMethod(typeof(Fermenter), nameof(Fermenter.Interact)), nameof(FermenterInteractPrefix), true);
                 OwnHook(AccessTools.DeclaredMethod(typeof(Fermenter), nameof(Fermenter.UseItem)), nameof(FermenterUsePrefix), true);
-                PaymentBoundary(FermenterAdd, nameof(FermenterPayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveOneItem)), nameof(PayOne)));
+                PaymentBoundary(FermenterAdd, nameof(FermenterPayment));
             }
             else if (station is ShieldGenerator)
             {
                 OwnHook(ShieldFuel, nameof(ShieldFuelPrefix), true);
-                PaymentBoundary(ShieldFuel, nameof(ShieldPayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(string), typeof(int), typeof(int), typeof(bool) }), nameof(PayFuel)));
+                PaymentBoundary(ShieldFuel, nameof(ShieldPayment));
             }
             else if (station is Turret)
             {
                 OwnHook(TurretUse, nameof(TurretUsePrefix), true);
-                PaymentBoundary(TurretUse, nameof(TurretPayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay)));
+                PaymentBoundary(TurretUse, nameof(TurretPayment));
             }
             else
             {
@@ -105,9 +100,8 @@ internal static class ProductionExecution
                 OwnHook(AccessTools.DeclaredMethod(typeof(CookingStation), "OnInteract"), nameof(CookingInteractPrefix), true);
                 OwnHook(AccessTools.DeclaredMethod(typeof(CookingStation), "RPC_AddItem"), nameof(CookingAddProof), true);
                 OwnHook(AccessTools.DeclaredMethod(typeof(CookingStation), "RPC_RemoveDoneItem"), nameof(CookingRemoveProof), true);
-                PaymentBoundary(Cook, nameof(CookingPayment),
-                    (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveOneItem)), nameof(PayOne)));
-                FuelBoundary(CookingFuel, nameof(CookingFuelPayment));
+                PaymentBoundary(Cook, nameof(CookingPayment));
+                PaymentBoundary(CookingFuel, nameof(CookingFuelPayment));
             }
             warned.Remove(type);
             contracts[type] = (Time.unscaledTime + 1f, true);
@@ -131,9 +125,28 @@ internal static class ProductionExecution
         return patches;
     }
 
-    private static void FuelBoundary(MethodInfo target, string name) => PaymentBoundary(target, name,
-        (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.HaveItem), new[] { typeof(string), typeof(bool) }), nameof(HaveFuel)),
-        (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(string), typeof(int), typeof(int), typeof(bool) }), nameof(PayFuel)));
+    private static (MethodInfo Native, MethodInfo Wrapper) InventoryCall(string native, string wrapper, params Type[] parameters) =>
+        (AccessTools.DeclaredMethod(typeof(Inventory), native, parameters), AccessTools.DeclaredMethod(typeof(ProductionExecution), wrapper));
+
+    private static readonly (MethodInfo Native, MethodInfo Wrapper)[] RemoveStack =
+        { InventoryCall(nameof(Inventory.RemoveItem), nameof(Pay), typeof(ItemDrop.ItemData), typeof(int)) };
+    private static readonly (MethodInfo Native, MethodInfo Wrapper)[] RemoveOne =
+        { InventoryCall(nameof(Inventory.RemoveOneItem), nameof(PayOne), typeof(ItemDrop.ItemData)) };
+    private static readonly (MethodInfo Native, MethodInfo Wrapper) FuelDebit =
+        InventoryCall(nameof(Inventory.RemoveItem), nameof(PayFuel), typeof(string), typeof(int), typeof(int), typeof(bool));
+    private static readonly (MethodInfo Native, MethodInfo Wrapper)[] RemoveFuel = { FuelDebit };
+    private static readonly (MethodInfo Native, MethodInfo Wrapper)[] CheckAndRemoveFuel =
+        { InventoryCall(nameof(Inventory.HaveItem), nameof(HaveFuel), typeof(string), typeof(bool)), FuelDebit };
+
+    // Installation and verification must agree on the exact Inventory overloads for each original method.
+    private static (MethodInfo Native, MethodInfo Wrapper)[] PaymentCalls(MethodInfo target)
+    {
+        if (target == Ore || target == FireplaceUse || target == TurretUse) return RemoveStack;
+        if (target == Cook || target == FermenterAdd) return RemoveOne;
+        if (target == CookingFuel || target == SmelterFuel) return CheckAndRemoveFuel;
+        if (target == ShieldFuel) return RemoveFuel;
+        throw new NotSupportedException("Unknown production payment target: " + target);
+    }
 
     // MVID/tokens identify a changed installed graph, never an allowed version.
     internal static string PatchGraph(Patches patches) =>
@@ -141,18 +154,17 @@ internal static class ProductionExecution
             .Select(p => p.owner + ":" + p.index + ":" + p.priority + ":" + p.PatchMethod.Module.ModuleVersionId + ":" + p.PatchMethod.MetadataToken +
                 ":" + string.Join(",", p.before ?? Array.Empty<string>()) + ":" + string.Join(",", p.after ?? Array.Empty<string>())));
 
-    private static void PaymentBoundary(MethodInfo target, string name, params (MethodInfo Native, string Wrapper)[] calls)
+    private static void PaymentBoundary(MethodInfo target, string name)
     {
         var patches = OwnHook(target, name, false);
         string graph = PatchGraph(patches);
         if (verifiedPayments.TryGetValue(target, out var previous) && previous == graph) return;
         var instructions = PatchProcessor.GetCurrentInstructions(target);
-        foreach (var call in calls)
+        foreach (var call in PaymentCalls(target))
         {
-            var wrapper = AccessTools.DeclaredMethod(typeof(ProductionExecution), call.Wrapper);
-            if (call.Native == null || wrapper == null || instructions.Count(i => i.Calls(wrapper)) != 1 ||
+            if (call.Native == null || call.Wrapper == null || instructions.Count(i => i.Calls(call.Wrapper)) != 1 ||
                 instructions.Any(i => i.Calls(call.Native)))
-                throw new NotSupportedException("The active CraftFrom production payment boundary changed: " + target.Name + "/" + call.Wrapper);
+                throw new NotSupportedException("The active CraftFrom production payment boundary changed: " + target.Name + "/" + call.Wrapper?.Name);
         }
         verifiedPayments[target] = graph;
     }
@@ -504,31 +516,25 @@ internal static class ProductionExecution
         !ChestAuthority.RequiresProof(__instance) && CookingCollection.AllowRemove(__instance, sender);
 
     [HarmonyPatch(typeof(CookingStation), "CookItem"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> CookingPayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), "RemoveOneItem"), nameof(PayOne)));
+    private static IEnumerable<CodeInstruction> CookingPayment(IEnumerable<CodeInstruction> source) => Replace(source, Cook);
     [HarmonyPatch(typeof(Smelter), "OnAddOre"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> OrePayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), "RemoveItem", new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay)));
+    private static IEnumerable<CodeInstruction> OrePayment(IEnumerable<CodeInstruction> source) => Replace(source, Ore);
     [HarmonyPatch(typeof(Smelter), "OnAddFuel"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> SmelterFuelPayment(IEnumerable<CodeInstruction> source) => FuelPayment(source);
+    private static IEnumerable<CodeInstruction> SmelterFuelPayment(IEnumerable<CodeInstruction> source) => Replace(source, SmelterFuel);
     [HarmonyPatch(typeof(CookingStation), "OnAddFuelSwitch"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> CookingFuelPayment(IEnumerable<CodeInstruction> source) => FuelPayment(source);
+    private static IEnumerable<CodeInstruction> CookingFuelPayment(IEnumerable<CodeInstruction> source) => Replace(source, CookingFuel);
     [HarmonyPatch(typeof(Fireplace), nameof(Fireplace.UseItem)), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> FireplacePayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay)));
+    private static IEnumerable<CodeInstruction> FireplacePayment(IEnumerable<CodeInstruction> source) => Replace(source, FireplaceUse);
     [HarmonyPatch(typeof(Fermenter), "AddItem"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> FermenterPayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveOneItem)), nameof(PayOne)));
+    private static IEnumerable<CodeInstruction> FermenterPayment(IEnumerable<CodeInstruction> source) => Replace(source, FermenterAdd);
     [HarmonyPatch(typeof(ShieldGenerator), "OnAddFuel"), HarmonyTranspiler]
-    private static IEnumerable<CodeInstruction> ShieldPayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(string), typeof(int), typeof(int), typeof(bool) }), nameof(PayFuel)));
+    private static IEnumerable<CodeInstruction> ShieldPayment(IEnumerable<CodeInstruction> source) => Replace(source, ShieldFuel);
     [HarmonyPatch(typeof(Turret), nameof(Turret.UseItem)), HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> TurretPayment(IEnumerable<CodeInstruction> source)
     {
         var stat = AccessTools.DeclaredMethod(typeof(Game), nameof(Game.IncrementPlayerStat),
             new[] { typeof(PlayerStatType), typeof(float), typeof(bool) });
-        foreach (var instruction in Replace(source,
-                     (AccessTools.DeclaredMethod(typeof(Inventory), nameof(Inventory.RemoveItem), new[] { typeof(ItemDrop.ItemData), typeof(int) }), nameof(Pay))))
+        foreach (var instruction in Replace(source, TurretUse))
         {
             if (instruction.Calls(stat))
             {
@@ -538,21 +544,18 @@ internal static class ProductionExecution
             yield return instruction;
         }
     }
-    private static IEnumerable<CodeInstruction> FuelPayment(IEnumerable<CodeInstruction> source) => Replace(source,
-        (AccessTools.DeclaredMethod(typeof(Inventory), "HaveItem", new[] { typeof(string), typeof(bool) }), nameof(HaveFuel)),
-        (AccessTools.DeclaredMethod(typeof(Inventory), "RemoveItem", new[] { typeof(string), typeof(int), typeof(int), typeof(bool) }), nameof(PayFuel)));
-
-    private static IEnumerable<CodeInstruction> Replace(IEnumerable<CodeInstruction> source, params (MethodInfo From, string To)[] replacements)
+    private static IEnumerable<CodeInstruction> Replace(IEnumerable<CodeInstruction> source, MethodInfo target)
     {
+        var replacements = PaymentCalls(target);
         var counts = new int[replacements.Length];
         foreach (var instruction in source)
         {
             for (int i = 0; i < replacements.Length; i++)
-                if (instruction.Calls(replacements[i].From))
+                if (instruction.Calls(replacements[i].Native))
                 {
                     ++counts[i];
                     instruction.opcode = OpCodes.Call;
-                    instruction.operand = AccessTools.DeclaredMethod(typeof(ProductionExecution), replacements[i].To);
+                    instruction.operand = replacements[i].Wrapper;
                     break;
                 }
             yield return instruction;
