@@ -1,0 +1,7 @@
+{
+  "name": "CraftFrom",
+  "version_number": "0.1.0",
+  "website_url": "",
+  "description": "Craft, upgrade and build using materials from nearby player-built chests. Load cooking stations, smelters and other facilities with ingredients, fuel or ammunition from those chests.",
+  "dependencies": ["denikson-BepInExPack_Valheim-5.4.2360"]
+}
