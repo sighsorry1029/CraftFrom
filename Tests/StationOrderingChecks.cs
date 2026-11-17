@@ -126,20 +126,20 @@ internal static class StationOrderingChecks
         Check(preview != null && preview.Debits.Select(d => d.Item).SequenceEqual(new[] { handEarly, handLate, nearEarly, nearLate, farEarly }),
             "Craft preview did not use backpack, facility-distance chest, then row-major slot order");
         var live = RecipePlanner.Plan(f.Player, recipe, 1, 1, f.Order(right));
-        var choices = CraftExecution.CaptureChoices(live);
+        var choices = live.CaptureChoices();
         Check(live.Debits.Select(d => d.Item).SequenceEqual(preview.Debits.Select(d => d.Item)),
             "Live crafting debit order differs from its preview");
         f.Player.SetCraftingStation(left);
         var switched = RecipePlanner.Preview(f.Player, recipe, 1, 1, null);
         Check(switched.Debits.Select(d => d.Item).SequenceEqual(new[] { handEarly, handLate, farEarly, farLate, nearEarly }),
             "Craft display cache survived a facility switch with a different chest order");
-        Check(!CraftExecution.SameChoices(choices, switched), "Craft transaction accepted a different source order after a facility switch");
+        Check(!switched.MatchesChoices(choices), "Craft transaction accepted a different source order after a facility switch");
         handLate.m_gridPos = new Vector2i(0, 0);
         Changed(f.Bag, false, false);
         var moved = RecipePlanner.Preview(f.Player, recipe, 1, 1, null);
         Check(moved.Debits[0].Item == handLate,
             "A notified backpack slot move did not refresh the display choice");
-        choices = CraftExecution.CaptureChoices(moved);
+        choices = moved.CaptureChoices();
         var package = new ZPackage();
         f.Far.GetInventory().Save(package);
         f.Far.GetInventory().Load(new ZPackage(package.GetArray()));
@@ -147,7 +147,7 @@ internal static class StationOrderingChecks
         Check(reloaded != null && !reloaded.Debits.Any(d => ReferenceEquals(d.Item, farEarly) || ReferenceEquals(d.Item, farLate)) &&
             reloaded.Debits.Where(d => d.Chest == f.Far).Select(d => d.Item.m_gridPos).SequenceEqual(new[] { new Vector2i(0, 0), new Vector2i(2, 1) }),
             "Native Inventory.Load retained stale stack identities or lost the slot priority");
-        Check(CraftExecution.SameChoices(choices, reloaded), "Craft payment rejected an equivalent native inventory reload");
+        Check(reloaded.MatchesChoices(choices), "Craft payment rejected an equivalent native inventory reload");
 
         // The ingredient row order deliberately visits near before far. Filtering
         // acquired sources must preserve catalogue order instead of debit order.
@@ -161,7 +161,7 @@ internal static class StationOrderingChecks
         var retained = f.Order(left).Where(used.Contains).ToArray();
         var plannedAgain = RecipePlanner.Plan(f.Player, multi, 1, 1, retained);
         Check(retained.SequenceEqual(new[] { f.Far, f.Near }) &&
-            CraftExecution.SameChoices(CraftExecution.CaptureChoices(initial), plannedAgain),
+            plannedAgain.MatchesChoices(initial.CaptureChoices()),
             "Filtering acquired chest sources reordered a multi-ingredient craft plan");
     }
 

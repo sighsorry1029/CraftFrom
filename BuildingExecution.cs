@@ -212,7 +212,7 @@ internal static class BuildingExecution
             {
                 Player = player, Character = player.GetZDOID(), Piece = piece, Tool = RightItem(player),
                 Ghost = ghost, Position = ghost.transform.position, Rotation = ghost.transform.rotation,
-                Costs = Costs(piece), Choices = CraftExecution.CaptureChoices(plan),
+                Costs = Costs(piece), Choices = plan.CaptureChoices(),
                 Sources = sources.Where(c => plan.Debits.Any(d => d.Chest == c)).ToArray(),
                 Deadline = Time.realtimeSinceStartup + 8f
             };
@@ -250,7 +250,7 @@ internal static class BuildingExecution
     {
         if (!BuildingContracts.Verify(true) || !Valid(request) || request.Sources.Any(c => !ChestAuthority.Ready(c))) return false;
         var plan = BuildingPlanner.Plan(request.Player, request.Piece, request.Sources);
-        if (plan == null || !CraftExecution.SameChoices(request.Choices, plan)) { Missing(request.Player); return false; }
+        if (plan == null || !plan.MatchesChoices(request.Choices)) { Missing(request.Player); return false; }
         var snapshots = plan.Debits.Select(d => d.Inventory).Distinct().Select(i => new InventorySnapshot(i)).ToArray();
         var execution = new Execution { Request = request, Cheated = plan.Debits.Any(d => d.Item.m_cheated) };
         executing = execution;

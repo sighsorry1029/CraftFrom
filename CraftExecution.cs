@@ -61,7 +61,7 @@ internal static class CraftExecution
         // facility-distance order when selecting the subset to acquire/replan.
         var used = new HashSet<Container>(plan.Debits.Where(d => d.Chest != null).Select(d => d.Chest));
         var chests = nearby.Where(used.Contains).ToArray();
-        var choices = CaptureChoices(plan);
+        var choices = plan.CaptureChoices();
         var ticket = new object();
         pending = ticket;
         try
@@ -85,7 +85,7 @@ internal static class CraftExecution
                 // Read the owner's current stack objects after synchronization. If the
                 // displayed ingredient or quality disappeared, require a new craft.
                 var current = RecipePlanner.Plan(player, recipe, quality, count, chests, upgrade);
-                if (current == null || !SameChoices(choices, current))
+                if (current == null || !current.MatchesChoices(choices))
                 {
                     Missing(player);
                     return;
@@ -104,21 +104,6 @@ internal static class CraftExecution
     private static int Multiplier(InventoryGui gui) => Multi(gui) ? gui.m_multiCraftAmount : 1;
     private static bool Free(Player p) => p.NoCostCheat() || ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost);
     private static void Missing(Player player) => player.Message(MessageHud.MessageType.Center, "$msg_missingrequirement");
-
-    internal static SourceChoice[] CaptureChoices(CraftPlan plan) => plan.Debits.Select(d =>
-        SourceChoice.Capture(d.Inventory, d.Chest, d.Item, d.Amount, d.Item.m_shared.m_name)).ToArray();
-
-    internal static bool SameChoices(SourceChoice[] expected, CraftPlan current)
-    {
-        if (expected.Length != current.Debits.Count) return false;
-        for (int i = 0; i < expected.Length; ++i)
-        {
-            var debit = current.Debits[i];
-            if (!expected[i].Matches(SourceChoice.Capture(debit.Inventory, debit.Chest, debit.Item,
-                debit.Amount, debit.Item.m_shared.m_name))) return false;
-        }
-        return true;
-    }
 
     private static void Run(InventoryGui gui, Player player, CraftPlan plan, ItemDrop.ItemData upgrade)
     {

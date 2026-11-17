@@ -17,6 +17,9 @@ internal sealed class Debit
         Item = item;
         Amount = amount;
     }
+
+    internal SourceChoice CaptureChoice() =>
+        SourceChoice.Capture(Inventory, Chest, Item, Amount, Item.m_shared.m_name);
 }
 
 internal sealed class CraftPlan
@@ -27,6 +30,21 @@ internal sealed class CraftPlan
     internal int Quality, Multiplier;
     internal ItemDrop.ItemData Selected;
     internal int SelectedAmount, ExtraAmount;
+
+    internal SourceChoice[] CaptureChoices()
+    {
+        var choices = new SourceChoice[Debits.Count];
+        for (int i = 0; i < choices.Length; ++i) choices[i] = Debits[i].CaptureChoice();
+        return choices;
+    }
+
+    internal bool MatchesChoices(SourceChoice[] expected)
+    {
+        if (expected.Length != Debits.Count) return false;
+        for (int i = 0; i < expected.Length; ++i)
+            if (!expected[i].Matches(Debits[i].CaptureChoice())) return false;
+        return true;
+    }
 }
 
 internal static class RecipePlanner
