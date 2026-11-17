@@ -51,7 +51,8 @@ internal static class MaterialApiChecks
             (nameof(DepositFoldsExistingTargetWithNoSourcePayment), DepositFoldsExistingTargetWithNoSourcePayment),
             (nameof(DepositRejectAndExceptionRestoreEverything), DepositRejectAndExceptionRestoreEverything),
             (nameof(DepositRechecksMissingAndValidation), DepositRechecksMissingAndValidation),
-            (nameof(DisposedDestinationPolicyKeepsSourceExcluded), DisposedDestinationPolicyKeepsSourceExcluded)
+            (nameof(DisposedDestinationPolicyKeepsSourceExcluded), DisposedDestinationPolicyKeepsSourceExcluded),
+            (nameof(ReplacingPolicyKeepsEarlierPrefabsProtected), ReplacingPolicyKeepsEarlierPrefabsProtected)
         };
         int passed = 0;
         foreach (var test in cases)
@@ -575,6 +576,30 @@ internal static class MaterialApiChecks
         yield return result.Wait();
         Check(result.Units == 0 && deposits == 0 && reserved.m_stack == 5,
             "An inactive destination access policy accepted a transaction");
+    }
+
+    private static IEnumerator ReplacingPolicyKeepsEarlierPrefabsProtected(Fixture f)
+    {
+        const string provider = "CFC.Tests.MaterialApi";
+        long actor = f.Player.GetPlayerID();
+        f.Add(f.Left, "Wood", 2);
+        f.Add(f.Destination.GetInventory(), "Wood", 3);
+        int AvailableWood() => API.GetAvailableMaterialUnits(f.Player, new[] { "Wood" }, new[] { 1 }, 10, null);
+        Check(AvailableWood() == 2, "Only the original private chest should be protected initially");
+
+        using (API.RegisterContainerPolicy(provider, new[] { "piece_chest_wood" }, (chest, id) => id == actor))
+        {
+            f.ClosePolicy(); // A delayed release of the old registration must not disable its replacement.
+            Check(AvailableWood() == 0 && MaterialPolicies.DestinationAllowed(f.Source, actor) &&
+                MaterialPolicies.DestinationAllowed(f.Destination, actor), "Replacement lost a prefab or its new access rule");
+            Check(MaterialPolicies.OwnsDestination(provider, f.SourceState) && MaterialPolicies.OwnsDestination(provider, f.DestinationState) &&
+                MaterialPolicies.IsProtected(ZNetScene.instance.GetPrefab("piece_chest_private")) &&
+                MaterialPolicies.IsProtected(ZNetScene.instance.GetPrefab("piece_chest_wood")),
+                "Live network identities and scene prefab checks disagreed after re-registration");
+        }
+        Check(AvailableWood() == 0 && !MaterialPolicies.DestinationAllowed(f.Source, actor) &&
+            !MaterialPolicies.OwnsDestination(provider, f.DestinationState), "Closing the replacement changed escrow access or exclusions");
+        yield break;
     }
 
     private static KeyValuePair<string, int>[] Pairs(params (string Prefab, int Amount)[] values) =>

@@ -393,7 +393,7 @@ internal static class ChestAuthority
                 var component = ResolveTarget(prefab);
                 bool protectedDestination = component is Container && MaterialPolicies.IsProtected(prefab);
                 bool roleMatches = ValidRequestRole(transfer.DataRevision, component, protectedDestination);
-                float range = component is Container ? (MaterialPolicies.IsProtected(prefab) ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
+                float range = component is Container ? (protectedDestination ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
                     IsStation(component) ? StationRange : 0;
                 if (!roleMatches || actor == null || target == null || !(range > 0 && (target.GetPosition() - actor.GetPosition()).sqrMagnitude <= range * range))
                 {

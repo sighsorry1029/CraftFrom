@@ -90,10 +90,28 @@ internal static class MaterialPolicies
 {
     private sealed class Policy : IDisposable
     {
-        internal string Id;
-        internal HashSet<string> Prefabs;
+        internal readonly string Id;
+        internal readonly HashSet<string> Prefabs;
+        private readonly HashSet<int> networkPrefabIds;
         internal Func<Container, long, bool> Access;
         internal bool Active = true;
+
+        internal Policy(string id, HashSet<string> prefabs, Func<Container, long, bool> access)
+        {
+            Id = id;
+            Prefabs = prefabs;
+            networkPrefabIds = new HashSet<int>(prefabs.Select(name => name.GetStableHashCode()));
+            Access = access;
+        }
+
+        internal bool Matches(ZDO state) => networkPrefabIds.Contains(state.GetPrefab());
+
+        internal bool Matches(GameObject instance)
+        {
+            var state = instance.GetComponent<ZNetView>()?.GetZDO();
+            return state != null ? Matches(state) : Prefabs.Contains(Utils.GetPrefabName(instance));
+        }
+
         public void Dispose()
         {
             Active = false;
@@ -112,27 +130,20 @@ internal static class MaterialPolicies
             prefabs.Any(string.IsNullOrWhiteSpace)) throw new ArgumentException("A policy needs an ID and exact prefab names.");
         var names = new HashSet<string>(prefabs, StringComparer.Ordinal);
         if (Policies.TryGetValue(id, out var previous)) names.UnionWith(previous.Prefabs);
-        var policy = new Policy { Id = id, Prefabs = names, Access = access };
+        var policy = new Policy(id, names, access);
         Policies[id] = policy;
         ChestCatalog.Invalidate();
         RecipePlanner.Reset();
         return policy;
     }
 
-    private static bool Matches(Policy policy, GameObject instance)
-    {
-        var state = instance.GetComponent<ZNetView>()?.GetZDO();
-        return state != null ? policy.Prefabs.Any(p => p.GetStableHashCode() == state.GetPrefab()) :
-            policy.Prefabs.Contains(Utils.GetPrefabName(instance));
-    }
-
-    internal static bool IsProtected(GameObject instance) => instance && Policies.Values.Any(p => Matches(p, instance));
+    internal static bool IsProtected(GameObject instance) => instance && Policies.Values.Any(p => p.Matches(instance));
 
     internal static bool SourceAllowed(Container chest) => chest && !IsProtected(chest.gameObject);
 
     internal static bool OwnsDestination(string provider, ZDO state) => provider != null && state != null &&
         Policies.TryGetValue(provider, out var policy) && policy.Active && policy.Access != null &&
-        policy.Prefabs.Any(p => p.GetStableHashCode() == state.GetPrefab());
+        policy.Matches(state);
 
     internal static bool DestinationAllowed(Container chest, long playerId)
     {
@@ -140,7 +151,7 @@ internal static class MaterialPolicies
         bool matched = false;
         foreach (var policy in Policies.Values)
         {
-            if (!Matches(policy, chest.gameObject)) continue;
+            if (!policy.Matches(chest.gameObject)) continue;
             matched = true;
             if (!policy.Active || policy.Access == null) return false;
             try { if (!policy.Access(chest, playerId)) return false; }
