@@ -40,10 +40,10 @@ internal static class BuildingPlanner
         return (requirement.m_resItem.m_itemData?.m_shared?.m_name, requirement.m_amount);
     }
 
-    private static Costs GetCosts(Piece piece)
+    private static Costs GetCosts(Piece piece, Piece.Requirement[] effective = null)
     {
         if (!piece || piece.m_resources == null) return null;
-        var rows = piece.m_resources;
+        var rows = effective ?? piece.m_resources;
         bool changed = !Quotes.TryGetValue(piece, out var costs) || costs.Rows.Length != rows.Length;
         for (int i = 0; !changed && i < rows.Length; ++i) changed = costs.Rows[i] != Row(rows[i]);
         if (!changed) return costs;
@@ -62,9 +62,9 @@ internal static class BuildingPlanner
         return costs;
     }
 
-    internal static CraftPlan Plan(Player player, Piece piece, IReadOnlyList<Container> chests)
+    internal static CraftPlan Plan(Player player, Piece piece, IReadOnlyList<Container> chests, Piece.Requirement[] bill = null)
     {
-        var costs = GetCosts(piece);
+        var costs = GetCosts(piece, bill ?? PathOfValheiman.BuildCosts(player, piece));
         if (!player || player.GetInventory() == null || chests == null || costs == null || !costs.Valid) return null;
         var remaining = new Dictionary<string, int>(costs.Totals, StringComparer.Ordinal);
         var result = new CraftPlan { Player = player, Quality = 0, Multiplier = 1 };
@@ -86,7 +86,7 @@ internal static class BuildingPlanner
             }
         }
 
-        foreach (var source in MaterialSources.Read(player, chests, player.transform.position))
+        foreach (var source in MaterialSources.Read(player, chests, player.transform.position, allowWorld: PathOfValheiman.ChestsFor(piece)))
             Take(source.Inventory, source.Chest);
         return remaining.Values.Any(amount => amount > 0) ? null : result;
     }
@@ -125,10 +125,10 @@ internal static class BuildingPlanner
         refreshAt = Time.unscaledTime + 0.2f;
     }
 
-    private static long Available(Player player, string name)
+    private static long Available(Player player, string name, bool world)
     {
         if (name == null || !DisplayStock.TryGetValue(name, out var stock)) return 0;
-        return stock.Backpack + (player.IsKnownMaterial(name) ? stock.Chests : 0);
+        return stock.Backpack + (world && player.IsKnownMaterial(name) ? stock.Chests : 0);
     }
 
     internal static bool CanBuild(Player player, Piece piece)
@@ -139,13 +139,14 @@ internal static class BuildingPlanner
         using (ChestAuthority.ReadOnlyQuery())
         {
             RefreshDisplay(player);
+            bool world = PathOfValheiman.ChestsFor(piece);
             foreach (var cost in costs.Totals)
-                if (Available(player, cost.Key) < cost.Value) return false;
+                if (Available(player, cost.Key, world) < cost.Value) return false;
             return true;
         }
     }
 
-    internal static int Count(Player player, Piece.Requirement requirement)
+    internal static int Count(Player player, Piece.Requirement requirement, Piece piece = null)
     {
         if (!player) return 0;
         string name = Row(requirement).Name;
@@ -153,7 +154,7 @@ internal static class BuildingPlanner
         using (ChestAuthority.ReadOnlyQuery())
         {
             RefreshDisplay(player);
-            return (int)Math.Min(int.MaxValue, Available(player, name));
+            return (int)Math.Min(int.MaxValue, Available(player, name, PathOfValheiman.ChestsFor(piece ?? player.GetSelectedPiece())));
         }
     }
 

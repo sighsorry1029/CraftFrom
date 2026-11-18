@@ -107,40 +107,46 @@ internal static class RecipePlanner
         internal Stock Chosen;
     }
 
-    private static Supply display;
+    private static Supply display, personal;
+    private static float refreshRunes;
+    private static CraftingStation displayStation;
     private static Player displayPlayer;
     private static ItemDrop.ItemData displayExcluded;
     private static long displayRevision;
     private static long displayOrderingRevision;
     private static int displayWorld;
-    private static readonly Dictionary<(Recipe, int, int, bool, ItemDrop.ItemData), Quote> DisplayPlans = new();
+    private static readonly Dictionary<(Recipe, int, int, bool, ItemDrop.ItemData, bool), Quote> DisplayPlans = new();
 
     internal static void Reset()
     {
-        display = null;
+        display = personal = null;
         displayPlayer = null;
         displayExcluded = null;
         DisplayPlans.Clear();
     }
 
-    private static Supply Read(Player player, IReadOnlyList<Container> chests, ItemDrop.ItemData excluded)
+    private static Supply Read(Player player, IReadOnlyList<Container> chests, ItemDrop.ItemData excluded, bool world)
     {
         var result = new Supply();
         var station = player.GetCurrentCraftingStation();
-        foreach (var source in MaterialSources.Read(player, chests, station ? station.transform.position : player.transform.position))
+        foreach (var source in MaterialSources.Read(player, chests, station ? station.transform.position : player.transform.position, allowWorld: world))
             if (excluded == null || !ReferenceEquals(MaterialSources.Find(source.Inventory)?.Parent, excluded))
                 result.Add(source.Inventory, source.Chest);
+        foreach (var source in PovRunes.Nearby(player)) result.Add(source.Inventory, null);
         return result;
     }
 
-    private static Supply DisplaySupply(Player player, ItemDrop.ItemData excluded)
+    private static Supply DisplaySupply(Player player, ItemDrop.ItemData excluded, bool world)
     {
         var chests = ChestCatalog.Nearby(player, player.GetCurrentCraftingStation());
         if (display == null || !ReferenceEquals(displayPlayer, player) || !ReferenceEquals(displayExcluded, excluded) ||
             displayRevision != ChestCatalog.Revision || displayOrderingRevision != ChestCatalog.OrderingRevision ||
-            displayWorld != Game.m_worldLevel)
+            displayWorld != Game.m_worldLevel || player.GetCurrentCraftingStation() != displayStation || PovRunes.AtTable(player) && UnityEngine.Time.unscaledTime >= refreshRunes)
         {
-            display = Read(player, chests, excluded);
+            display = Read(player, chests, excluded, true);
+            personal = null;
+            refreshRunes = UnityEngine.Time.unscaledTime + 0.2f;
+            displayStation = player.GetCurrentCraftingStation();
             displayRevision = ChestCatalog.Revision;
             displayOrderingRevision = ChestCatalog.OrderingRevision;
             displayWorld = Game.m_worldLevel;
@@ -148,15 +154,16 @@ internal static class RecipePlanner
             displayExcluded = excluded;
             DisplayPlans.Clear();
         }
-        return display;
+        return world ? display : personal ??= Read(player, chests, excluded, false);
     }
 
     private static Quote GetQuote(Player player, Recipe recipe, int quality, int multiplier, ItemDrop.ItemData excluded)
     {
-        var supply = DisplaySupply(player, excluded);
+        bool world = PathOfValheiman.ChestsFor(recipe);
+        var supply = DisplaySupply(player, excluded, world);
         var station = player.GetCurrentCraftingStation();
         bool upgrader = station && station.m_upgrader;
-        var key = (recipe, quality, multiplier, upgrader, excluded);
+        var key = (recipe, quality, multiplier, upgrader, excluded, world);
         bool rebuild = !DisplayPlans.TryGetValue(key, out var quote) ||
             quote.Costs.Length != recipe.m_resources.Length || quote.Alternatives != recipe.m_requireOnlyOneIngredient;
         if (rebuild)
@@ -207,7 +214,8 @@ internal static class RecipePlanner
         if (quote.Rows != null) return quote.Rows;
         var rows = new RowAvailability[recipe.m_resources.Length];
         var used = new Dictionary<Stock, long>();
-        if (excluded != null && display.PlayerStacks.TryGetValue(excluded, out var excludedStock)) used[excludedStock] = excluded.m_stack;
+        var supply = PathOfValheiman.ChestsFor(recipe) ? display : personal;
+        if (excluded != null && supply.PlayerStacks.TryGetValue(excluded, out var excludedStock)) used[excludedStock] = excluded.m_stack;
         var station = player.GetCurrentCraftingStation();
         bool upgrader = station && station.m_upgrader;
         for (int i = 0; i < rows.Length; ++i)
@@ -220,7 +228,7 @@ internal static class RecipePlanner
             int chosen = quote.Qualities[i];
             bool unselected = recipe.m_requireOnlyOneIngredient && quote.Plan != null && chosen == 0;
             long available = 0;
-            if (display.ByName.TryGetValue(shared.m_name, out var qualities))
+            if (supply.ByName.TryGetValue(shared.m_name, out var qualities))
             {
                 Stock stock = chosen > 0 ? qualities[chosen] : BestRemaining(qualities, used, shared.m_maxQuality, need);
                 if (stock != null)
@@ -264,7 +272,7 @@ internal static class RecipePlanner
         IReadOnlyList<Container> chests, ItemDrop.ItemData excluded = null)
     {
         var station = player.GetCurrentCraftingStation();
-        return Build(player, recipe, quality, multiplier, excluded, Read(player, chests, excluded), station && station.m_upgrader, null);
+        return Build(player, recipe, quality, multiplier, excluded, Read(player, chests, excluded, PathOfValheiman.ChestsFor(recipe)), station && station.m_upgrader, null);
     }
 
     private static CraftPlan Build(Player player, Recipe recipe, int quality, int multiplier, ItemDrop.ItemData excluded, Supply supply,

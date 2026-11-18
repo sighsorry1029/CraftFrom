@@ -236,7 +236,9 @@ internal static class ProductionExecution
             Message(player, "$msg_needfire");
             return false;
         }
-        bool all = FillAllRequested();
+        bool modifier = FillAllRequested();
+        bool autoBatch = PovStations.BatchCook(station,fuel);
+        bool all = modifier || autoBatch;
         int limit = ProductionPlanner.Limit(station, fuel, all);
         if (limit == 0)
         {
@@ -244,7 +246,7 @@ internal static class ProductionExecution
             return false;
         }
         var candidates = ChestCatalog.Nearby(player, station).ToArray();
-        var plan = ProductionPlanner.PlanStation(player, station, fuel, candidates, limit, selected);
+        var plan = ProductionPlanner.PlanStation(player, station, fuel, candidates, limit, selected, autoBatch);
         if (plan.Count == 0)
         {
             Message(player, selected == null ? "$msg_noprocessableitems" : "$msg_wontwork");
@@ -253,6 +255,9 @@ internal static class ProductionExecution
         var used = new HashSet<Container>(plan.Where(d => d.Chest).Select(d => d.Chest));
         var chests = candidates.Where(used.Contains).ToArray();
         var choice = CaptureChoice(plan);
+        var batchState = station is Fermenter ? ProductionFacilities.View(station).GetZDO() : null;
+        int previousContent = batchState?.GetInt(ZDOVars.s_content) ?? 0;
+        long previousStart = batchState?.GetLong(ZDOVars.s_startTime) ?? 0;
         var ticket = new object();
         pending = ticket;
         try
@@ -271,18 +276,25 @@ internal static class ProductionExecution
                 // Preserve the choice shown before waiting. A changed recipe/order or
                 // consumed stack cancels instead of silently using a different resource.
                 if (automatic && station is Fermenter fermenter) ProductionFacilities.RefreshFermenterCover(fermenter);
+                if (batchState != null && (batchState.GetInt(ZDOVars.s_content) != previousContent ||
+                    previousContent != 0 && batchState.GetLong(ZDOVars.s_startTime) != previousStart)) return;
                 if (!ContextValid(station, automatic)) return;
-                var current = ProductionPlanner.PlanStation(player, station, fuel, chests, limit, selected);
+                var current = ProductionPlanner.PlanStation(player, station, fuel, chests, limit, selected, autoBatch);
                 if (!SameChoice(choice, current) || ProductionPlanner.Capacity(station, fuel) < current.Sum(d => d.Amount) ||
                     (automatic && !fuel && station is CookingStation cs && ProductionPlanner.HaveDone(cs)))
                 {
                     Message(player, "$msg_missingrequirement");
                     return;
                 }
+                int inserted = 0;
                 foreach (var debit in current)
                 {
                     for (int i = 0; i < debit.Amount; ++i)
+                    {
+                        if (inserted > 0 && autoBatch && (!modifier || selected != null && debit.Item != selected) && !PovStations.BatchCook(station, fuel)) return;
                         if (!RunOne(station, player, debit, fuel, automatic)) return;
+                        ++inserted;
+                    }
                 }
             }, station, inventories: plan.Select(d => d.Inventory));
         }
@@ -313,6 +325,9 @@ internal static class ProductionExecution
         return true;
     }
 
+    internal static bool Inserting(Component c) => active != null && active.Station == c;
+    internal static bool Queuing(Fermenter f) => active?.Station == f && f;
+
     private static bool RunOne(Component station, Player player, ProductionDebit debit, bool fuel, bool automatic)
     {
         if (!ChestAuthority.Ready(station) || !MaterialSources.Ready(debit.Inventory, debit.Chest) ||
@@ -328,6 +343,7 @@ internal static class ProductionExecution
         var attempt = new ActiveInsertion { Station = station, Player = player, Debit = debit, Fuel = fuel, Automatic = automatic };
         active = attempt;
         entering = fuel || station is Smelter || station is Turret;
+        bool second = station is Fermenter f && PovStations.Second(f,!automatic);
         bool accepted = false;
         try
         {
@@ -335,7 +351,8 @@ internal static class ProductionExecution
                 station is Fireplace ? FireplaceUse : fuel ? (station is Smelter ? SmelterFuel : CookingFuel) : station is Smelter ? Ore : Cook;
             var args = method == Cook || method == FireplaceUse || method == FermenterAdd || method == TurretUse ?
                 new object[] { player, debit.Item } : new object[] { null, player, debit.Item };
-            method.Invoke(station, args);
+            if (second) PovStations.Queue((Fermenter)station, player, debit.Item);
+            else method.Invoke(station, args);
         }
         catch (Exception error) { Plugin.Log.LogWarning($"Production insertion interrupted: {error.GetBaseException().Message}"); }
         finally
@@ -346,11 +363,13 @@ internal static class ProductionExecution
             {
                 float expectedFuel = ProductionPlanner.FuelAfterOne(station, oldFuel);
                 accepted = attempt.Paid && (fuel ? expectedFuel > oldFuel && ProductionFacilities.Fuel(station) == expectedFuel :
+                    second ? PovStations.Queued(state,player,debit.Item) :
                     station is Fermenter ? state.GetInt(ZDOVars.s_content) == debit.Item.m_dropPrefab.name.GetStableHashCode() &&
                         state.GetLong(ZDOVars.s_startTime) > 0 && state.GetBool(ZDOVars.s_cheatedQueued) == debit.Item.m_cheated :
                     station is Turret ? state.GetInt(ZDOVars.s_ammo) == slot + 1 && state.GetString(ZDOVars.s_ammoType) == debit.Item.m_dropPrefab.name :
                     station is Smelter ? state.GetInt(ZDOVars.s_queued) == slot + 1 && state.GetString("item" + slot) == debit.Item.m_dropPrefab.name :
                     state.GetString("slot" + slot) == debit.Item.m_dropPrefab.name);
+                if (accepted && second) PovStations.TagQueue(state,debit.Item);
                 if (!accepted)
                 {
                     try { snapshot.Restore(); }
@@ -377,7 +396,7 @@ internal static class ProductionExecution
     private static void Message(Player player, string message) => player.Message(MessageHud.MessageType.Center, message);
 
     private static bool ContextValid(Component station, bool automatic) => !automatic || !(station is Fermenter fermenter) ||
-        ProductionFacilities.FermenterHasRoof(fermenter) && !ProductionFacilities.FermenterExposed(fermenter);
+        PovStations.Second(fermenter) || ProductionFacilities.FermenterHasRoof(fermenter) && !ProductionFacilities.FermenterExposed(fermenter);
 
     private static void TurretStat(Game game, PlayerStatType stat, float amount, bool cheated)
     {
@@ -480,7 +499,7 @@ internal static class ProductionExecution
         if (!Available(__instance, true) || !ChestAuthority.CanQuery(__instance)) return true;
         ProductionFacilities.RefreshFermenterCover(__instance);
         // Let native interaction handle completed batches and shelter feedback.
-        if (!ProductionFacilities.FermenterEmpty(__instance) || !ContextValid(__instance, true)) return true;
+        if ((!ProductionFacilities.FermenterEmpty(__instance) && !PovStations.Second(__instance)) || !ContextValid(__instance, true)) return true;
         return Start(__instance, user, null, false, true, ref __result);
     }
 

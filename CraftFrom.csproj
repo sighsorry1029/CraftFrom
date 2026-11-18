@@ -12,6 +12,7 @@
     <GamePluginPath Condition="'$(GamePluginPath)' == ''">$(GamePath)\BepInEx\plugins</GamePluginPath>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="System.Numerics" />
     <Compile Remove="Tests/**/*.cs" />
     <Reference Include="$(CorePath)\BepInEx.dll;$(CorePath)\0Harmony.dll" Private="false" />
     <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\assembly_guiutils.dll" Private="false" />

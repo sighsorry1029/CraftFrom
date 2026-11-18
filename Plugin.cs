@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 namespace CraftFrom;
 
 [BepInPlugin(Id, "CraftFrom", "0.1.0")]
+[BepInDependency(PathOfValheiman.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("Azumatt.AzuCraftyBoxes")]
 [BepInIncompatibility("aedenthorn.CraftFromContainers")]
 [BepInIncompatibility("toxo.craftfromchests")]
@@ -116,6 +117,7 @@ internal sealed class Plugin : BaseUnityPlugin
 
     private void Start()
     {
+        PathOfValheiman.Install();
         CarriedContainers.Install();
         DrawerStorage.Install();
         WardAccess.Install();
@@ -125,6 +127,7 @@ internal sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
+        PathOfValheiman.RefreshRights();
         MaterialOperations.Update();
         ChestAuthority.Tick();
     }
@@ -147,6 +150,7 @@ internal sealed class Plugin : BaseUnityPlugin
         ChestAuthority.Reset();
         ChestCatalog.Reset();
         CraftingDisplay.Reset();
+        PovRunes.Reset();
         MaterialSources.Reset();
     }
 
@@ -161,6 +165,7 @@ internal sealed class Plugin : BaseUnityPlugin
         collectionPatches?.UnpatchSelf();
         buildingPatches?.UnpatchSelf();
         patches?.UnpatchSelf();
+        PathOfValheiman.Uninstall();
         DrawerStorage.Uninstall();
         EpicLootMaterials.Uninstall();
         WardAccess.Uninstall();

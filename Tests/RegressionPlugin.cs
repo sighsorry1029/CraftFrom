@@ -34,6 +34,24 @@ public sealed class RegressionPlugin : BaseUnityPlugin
             Logger.LogError("CFC_REGRESSION_FAIL runtime did not initialize");
             yield break;
         }
+        if (Environment.GetCommandLineArgs().Contains("-cfc-pov-only"))
+        {
+            try
+            {
+                PovChecks.Run(message => Logger.LogInfo(message));
+                ProductionOwnershipWorkflow.Exercise(message => Logger.LogInfo(message), true);
+            }
+            catch (Exception e) { Logger.LogError("CFC_POV_FAIL " + e); yield break; }
+            var build = BuildingWorkflow.PovDiscountedPlacement(message => Logger.LogInfo(message));
+            for (;;)
+            {
+                try { if (!build.MoveNext()) break; }
+                catch (Exception e) { Logger.LogError("CFC_POV_FAIL " + e); yield break; }
+                yield return build.Current;
+            }
+            Logger.LogInfo("CFC_POV_PASS");
+            yield break;
+        }
         if (Environment.GetCommandLineArgs().Contains("-cfc-building-only"))
         {
             yield return BuildingWorkflow.Run(message => Logger.LogInfo(message));

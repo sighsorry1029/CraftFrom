@@ -37,7 +37,8 @@ internal static class ChestAuthority
     [ThreadStatic] private static int receivingData;
     private static Attempt pending;
     private static Attempt executing;
-    internal static bool IsBusy => pending != null || executing != null;
+    internal static bool IsBusy => pending is { Feeding: false } || executing != null;
+    internal static bool HasAttempt => pending != null || executing != null;
 
     internal enum Replication { Waiting, ChangedOwner, DifferentData, Ready }
 
@@ -80,6 +81,8 @@ internal static class ChestAuthority
     internal sealed class Attempt
     {
         internal Player Player;
+        internal Smelter Machine;
+        internal bool Feeding;
         internal ZDOID Character;
         internal long Nonce;
         internal float Deadline;
@@ -104,12 +107,13 @@ internal static class ChestAuthority
     internal struct Transfer
     {
         internal bool Reply;
+        internal long FeedOperator; // Authenticated by the relay for automatic feed requests only.
         internal long Nonce;
         internal ZDOID Chest;
         internal ZDOID Character;
         internal ushort Generation;
-        // Request roles: ordinary source/station (0), protected destination (1),
-        // or cooking collection requiring the current-owner receiver guard (2).
+        // Request roles are ordinary stock/station (0), protected destination (1),
+        // cooking collection (2), drawer (3), runic ledger (4) and machine feed (5).
         // Replies use the actual owner's DataRevision.
         internal uint DataRevision;
         internal double Expiry;
@@ -133,15 +137,21 @@ internal static class ChestAuthority
             pkg.Write(Expiry);
             pkg.Write(Granted);
             Payload.Write(pkg);
+            if (!Reply && DataRevision == 5u) pkg.Write(FeedOperator);
             return pkg;
         }
 
-        internal static Transfer Read(ZPackage pkg) => new()
+        internal static Transfer Read(ZPackage pkg)
         {
-            Reply = pkg.ReadBool(), Nonce = pkg.ReadLong(), Chest = pkg.ReadZDOID(),
-            Character = pkg.ReadZDOID(), Generation = pkg.ReadUShort(), DataRevision = pkg.ReadUInt(),
-            Expiry = pkg.ReadDouble(), Granted = pkg.ReadBool(), Payload = PayloadDigest.Read(pkg)
-        };
+            var transfer = new Transfer
+            {
+                Reply = pkg.ReadBool(), Nonce = pkg.ReadLong(), Chest = pkg.ReadZDOID(),
+                Character = pkg.ReadZDOID(), Generation = pkg.ReadUShort(), DataRevision = pkg.ReadUInt(),
+                Expiry = pkg.ReadDouble(), Granted = pkg.ReadBool(), Payload = PayloadDigest.Read(pkg)
+            };
+            if (!transfer.Reply && transfer.DataRevision == 5u) transfer.FeedOperator = pkg.ReadLong();
+            return transfer;
+        }
     }
 
     [HarmonyPatch(typeof(ZRoutedRpc), nameof(ZRoutedRpc.AddPeer)), HarmonyPostfix]
@@ -272,6 +282,7 @@ internal static class ChestAuthority
         if (!target || !ReplicaTrusted(target, State(target))) return false;
         if (target is Container chest)
         {
+            if (PovRunes.Special(chest)) return PovRunes.Access(chest, position, playerId, LimitFor(source));
             if (MaterialPolicies.IsProtected(chest.gameObject))
                 return LimitFor(source) > 0 && ChestCatalog.CanUse(chest, position, playerId, StationRange) &&
                     MaterialPolicies.DestinationAllowed(chest, playerId);
@@ -302,6 +313,7 @@ internal static class ChestAuthority
     internal static void Acquire(Player player, IReadOnlyList<Container> chests, Action<bool> finished, Component station = null,
         bool cookingCollection = false, IEnumerable<Inventory> inventories = null)
     {
+        if (pending?.Feeding == true && player && player == Player.m_localPlayer) Complete(false);
         if (pending != null || executing != null || !player || player != Player.m_localPlayer || player.IsDead())
         {
             finished(false);
@@ -328,6 +340,22 @@ internal static class ChestAuthority
             finished(false);
             return;
         }
+        Dispatch(attempt, cookingCollection);
+    }
+
+    internal static void AcquireFeed(Smelter station, Container chest, Action<bool> finished)
+    {
+        if (HasAttempt || !station || !chest) { finished(false); return; }
+        var zdo = State(station);
+        if (zdo == null || !zdo.IsOwner()) { finished(false); return; }
+        var attempt = new Attempt { Feeding = true, Machine = station, Character = zdo.m_uid,
+            Nonce = BitConverter.ToInt64(Guid.NewGuid().ToByteArray(),0), Deadline = Time.realtimeSinceStartup + Timeout, Finished = finished };
+        if (!AddClaim(attempt,station) || !AddClaim(attempt,chest)) { finished(false); return; }
+        Dispatch(attempt, false);
+    }
+
+    private static void Dispatch(Attempt attempt, bool cookingCollection)
+    {
         pending = attempt;
         foreach (var pair in attempt.Claims)
         {
@@ -346,7 +374,8 @@ internal static class ChestAuthority
                 {
                     Nonce = attempt.Nonce, Character = attempt.Character, Chest = pair.Key,
                     Generation = claim.Generation, Expiry = expiry,
-                    DataRevision = DrawerStorage.IsDrawer(claim.Target) ? 3u :
+                    FeedOperator = attempt.Feeding && Player.m_localPlayer ? Player.m_localPlayer.GetPlayerID() : 0L,
+                    DataRevision = attempt.Feeding ? 5u : claim.Target is Container rune && PovRunes.Special(rune) ? 4u : DrawerStorage.IsDrawer(claim.Target) ? 3u :
                         cookingCollection && claim.Target is CookingStation ? BulkCookingRemoval :
                         claim.Target is Container && MaterialPolicies.IsProtected(claim.Target.gameObject) ? 1u : 0u
                 });
@@ -354,10 +383,23 @@ internal static class ChestAuthority
         Tick();
     }
 
+    private static bool Allowed(Attempt attempt, Component target, long owner)
+    {
+        if (!attempt.Feeding)
+            return CanUse(target, attempt.Player.transform.position, attempt.Player.GetPlayerID(), owner);
+        if (owner != ZNet.GetUID() && target is Container chest)
+        {
+            var user = Player.m_localPlayer;
+            if (user ? !MayReceiveFeedChest(ZNet.GetUID(), user.GetPlayerID(), chest) : !ZNet.instance.IsServer())
+                return false;
+        }
+        return PovStations.FeedAccess(attempt.Machine, target, ZNet.GetUID(), LimitFor(owner)) && ReplicaTrusted(target, State(target));
+    }
+
     private static bool AddClaim(Attempt attempt, Component target)
     {
         var zdo = State(target);
-        if (zdo == null || !CanUse(target, attempt.Player.transform.position, attempt.Player.GetPlayerID(), zdo.GetOwner()) ||
+        if (zdo == null || !Allowed(attempt,target,zdo.GetOwner()) ||
             (!zdo.IsOwner() && zdo.OwnerRevision == ushort.MaxValue))
             return false;
         if (attempt.Claims.TryGetValue(zdo.m_uid, out var existing))
@@ -385,16 +427,26 @@ internal static class ChestAuthority
     {
         // The v4 contract additionally requires registered destination policies.
         // Older peers cannot advertise Range5 and bypass destination authorization.
-        if (pkg.Size() != 80 || !peer.IsReady() || !PeerRanges.TryGetValue(peer.m_uid, out float peerRange))
+        if ((pkg.Size() != 80 && pkg.Size() != 88) || !peer.IsReady() || !PeerRanges.TryGetValue(peer.m_uid, out float peerRange))
             return;
-        var transfer = Transfer.Read(pkg);
+        Transfer transfer;
+        try { transfer = Transfer.Read(pkg); }
+        catch (System.IO.EndOfStreamException) { return; }
+        if (pkg.Size() != (!transfer.Reply && transfer.DataRevision == 5u ? 88 : 80)) return;
         if (ZNet.instance.IsServer())
         {
-            if (from != peer.m_uid || to == from || (!transfer.Reply && transfer.Character != peer.m_characterID))
+            if (from != peer.m_uid || to == from || (!transfer.Reply && transfer.DataRevision != 5u && transfer.Character != peer.m_characterID))
                 return;
             if (!transfer.Reply)
             {
-                var actor = Requester(from, transfer.Character);
+                bool feeding = transfer.DataRevision == 5u;
+                if (feeding)
+                {
+                    var operatorState = Requester(from, peer.m_characterID);
+                    transfer.FeedOperator = peer.m_playerID != 0 && operatorState?.GetLong(ZDOVars.s_playerID) == peer.m_playerID
+                        ? peer.m_playerID : 0;
+                }
+                var actor = feeding ? ZDOMan.instance.GetZDO(transfer.Character) : Requester(from, transfer.Character);
                 var target = ZDOMan.instance.GetZDO(transfer.Chest);
                 var prefab = target != null && ZNetScene.instance ? ZNetScene.instance.GetPrefab(target.GetPrefab()) : null;
                 var component = ResolveTarget(prefab);
@@ -403,7 +455,7 @@ internal static class ChestAuthority
                 float range = DrawerStorage.IsDrawer(component) ? Mathf.Min(peerRange, LimitFor(to)) :
                     component is Container ? (protectedDestination ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
                     IsStation(component) ? StationRange : 0;
-                if (!roleMatches || actor == null || target == null || !(range > 0 && (target.GetPosition() - actor.GetPosition()).sqrMagnitude <= range * range))
+                if (feeding && (transfer.FeedOperator == 0 || !PovStations.NetworkFeed(actor,from,target)) || !roleMatches || actor == null || target == null || !(range > 0 && (target.GetPosition() - actor.GetPosition()).sqrMagnitude <= range * range))
                 {
                     // The authenticated server may deny before forwarding to the owner.
                     transfer.Reply = true;
@@ -416,6 +468,16 @@ internal static class ChestAuthority
         }
         else if (peer == ZNet.instance.GetServerPeer() && to == ZNet.GetUID())
             Handle(from, transfer);
+    }
+
+    // Ownership grants control over the entire inventory. The requesting client
+    // must also be allowed to open it, even when a different player built the smelter.
+    private static bool MayReceiveFeedChest(long peer, long playerId, Container chest)
+    {
+        if (playerId == 0)
+            return !ZNet.instance.IsServer() && ZNet.instance.GetServerPeer()?.m_uid == peer;
+        return ChestCatalog.CheckPrivacy(chest, State(chest), playerId) &&
+            ChestCatalog.HasWardAccess(chest.transform.position, playerId, chest, chest.m_checkGuardStone);
     }
 
     private static ZDO Requester(long uid, ZDOID id)
@@ -449,12 +511,15 @@ internal static class ChestAuthority
         var targetObject = scene ? scene.FindInstance(transfer.Chest) : null;
         var target = ResolveTarget(targetObject);
         var zdo = State(target);
-        var characterState = Requester(from, transfer.Character);
+        bool feeding = transfer.DataRevision == 5u;
+        var characterState = feeding ? ZDOMan.instance.GetZDO(transfer.Character) : Requester(from, transfer.Character);
         bool roleMatches = ValidRequestRole(transfer.DataRevision, target,
             target is Container && MaterialPolicies.IsProtected(target.gameObject));
         transfer.Granted = roleMatches && transfer.CurrentRequest(zdo, ZNet.instance.GetTimeSeconds()) && characterState != null &&
-            CanUse(target, character ? character.transform.position : characterState.GetPosition(),
-                characterState.GetLong(ZDOVars.s_playerID), from) &&
+            (feeding ? target is Container feedChest && MayReceiveFeedChest(from, transfer.FeedOperator, feedChest) &&
+                PovStations.FeedAccess(characterObject ? characterObject.GetComponent<Smelter>() : null, target, from, LimitFor(from)) && ReplicaTrusted(target,zdo) :
+             CanUse(target, character ? character.transform.position : characterState.GetPosition(),
+                characterState.GetLong(ZDOVars.s_playerID), from)) &&
             (transfer.DataRevision != BulkCookingRemoval ||
                 ProductionExecution.Available(target, true) && CookingCollection.CanBatch((CookingStation)target, true));
         if (transfer.Granted)
@@ -463,7 +528,7 @@ internal static class ChestAuthority
             // the reply alone can never authorize spending the local replica.
             try
             {
-                if (target is Container chest)
+                if (target is Container chest && !PovRunes.Special(chest))
                 {
                     if (!Refresh(chest)) throw new InvalidOperationException("Owner inventory did not load.");
                     SaveInventory(chest);
@@ -498,8 +563,8 @@ internal static class ChestAuthority
         var attempt = pending;
         if (attempt == null) return;
         if (!ZNet.instance || Time.realtimeSinceStartup >= attempt.Deadline ||
-            !attempt.Player || attempt.Player != Player.m_localPlayer || attempt.Player.IsDead() ||
-            attempt.Player.GetZDOID() != attempt.Character)
+            (attempt.Feeding ? !attempt.Machine || State(attempt.Machine)?.m_uid != attempt.Character :
+             !attempt.Player || attempt.Player != Player.m_localPlayer || attempt.Player.IsDead() || attempt.Player.GetZDOID() != attempt.Character))
         {
             Complete(false);
             return;
@@ -536,7 +601,7 @@ internal static class ChestAuthority
         {
             foreach (var claim in attempt.Claims.Values)
             {
-                if (!CanUse(claim.Target, attempt.Player.transform.position, attempt.Player.GetPlayerID(), claim.Owner) ||
+                if (!Allowed(attempt,claim.Target,claim.Owner) ||
                     !Refresh(claim.Target))
                 {
                     Complete(false);
@@ -585,6 +650,7 @@ internal static class ChestAuthority
             if (!executing.Claims.TryGetValue(zdo.m_uid, out var claim) ||
                 !ReferenceEquals(claim.Target, target) || claim.StateOf(zdo) != Replication.Ready)
                 return false;
+            if (executing.Feeding) return Allowed(executing,target,claim.Owner) && Refresh(target);
             source = claim.Owner;
         }
         var player = Player.m_localPlayer;
@@ -594,6 +660,7 @@ internal static class ChestAuthority
 
     private static bool Refresh(Component target, bool force = false)
     {
+        if (target is Container rune && PovRunes.Special(rune)) return PovRunes.Installed && State(rune) != null;
         if (DrawerStorage.IsDrawer(target)) return DrawerStorage.Refresh(target);
         if (!(target is Container chest)) return target && IsStation(target);
         try
@@ -694,7 +761,7 @@ internal static class ChestAuthority
         var state = __instance.GetZDO();
         if (state == null || !Unverified.ContainsKey(state.m_uid)) return;
         var target = ResolveTarget(__instance.gameObject);
-        if ((IsStation(target) || DrawerStorage.IsDrawer(target) || target is Container chest && MaterialPolicies.IsProtected(chest.gameObject)) &&
+        if ((IsStation(target) || DrawerStorage.IsDrawer(target) || target is Container chest && (MaterialPolicies.IsProtected(chest.gameObject) || PovRunes.Special(chest))) &&
             RequiresProof(target)) __result = false;
     }
 
@@ -770,6 +837,8 @@ internal static class ChestAuthority
     }
 
     private static bool ValidRequestRole(uint role, Component target, bool protectedDestination) =>
+        target is Container ledger && PovRunes.Special(ledger) ? role == 4u && PovRunes.Installed && PathOfValheiman.Active :
+        role == 5u ? PovStations.FeedInstalled && target is Container && !protectedDestination :
         role == 3u ? DrawerStorage.IsDrawer(target) :
         role == BulkCookingRemoval ? target is CookingStation && Plugin.CollectionPatchesReady :
         role <= 1 && !DrawerStorage.IsDrawer(target) && (role == 1) == protectedDestination;
@@ -790,6 +859,7 @@ internal static class ChestAuthority
             // the cancelled action's Player object for the rest of the session.
             attempt.Finished = null;
             attempt.Player = null;
+            attempt.Machine = null;
         }
     }
 

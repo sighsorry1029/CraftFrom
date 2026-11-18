@@ -56,15 +56,16 @@ internal static class BuildingExecution
     private static Execution executing;
     [ThreadStatic] private static Player context;
     [ThreadStatic] private static Piece paidPiece;
+    [ThreadStatic] private static Piece.Requirement[] paidCosts;
     internal static bool IsBusy => pending != null || executing != null;
     internal static bool HasPaidRequirements(Player player, Piece piece) => executing?.Paid == true &&
         executing.Request.Player == player && executing.Request.Piece == piece;
 
     internal static bool Handles(Player player, Piece piece, bool recheck = false) =>
-        Plugin.BuildingReady && Plugin.BuildingEnabled.Value && Plugin.PatchesReady && ZNet.instance &&
+        PathOfValheiman.CanManage && Plugin.BuildingReady && Plugin.BuildingEnabled.Value && Plugin.PatchesReady && ZNet.instance &&
         player && player == Player.m_localPlayer && piece && !piece.m_repairPiece && !piece.m_removePiece &&
         !player.NoCostCheat() && ZoneSystem.instance && !ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) &&
-        BuildingContracts.AllowsPiece(piece) && !BuildingRouting.Delegated(player, piece, recheck) &&
+        !PathOfValheiman.Packed(player,piece) && BuildingContracts.AllowsPiece(piece) && !BuildingRouting.Delegated(player, piece, recheck) &&
         !BuildingInfinityHammer.Delegated(recheck) && BuildingContracts.Verify(recheck) &&
         piece.m_resources != null && piece.m_resources.Any(r => r?.m_resItem && r.m_amount > 0);
 
@@ -94,6 +95,7 @@ internal static class BuildingExecution
         Cancel();
         context = null;
         paidPiece = null;
+        paidCosts = null;
         // A synchronous placement cannot be cancelled halfway through its receipt.
         // Its finally block owns cleanup of the execution and inventory snapshots.
     }
@@ -251,7 +253,8 @@ internal static class BuildingExecution
     private static bool Run(Request request)
     {
         if (!BuildingContracts.Verify(true) || !Valid(request) || request.Sources.Any(c => !ChestAuthority.Ready(c))) return false;
-        var plan = BuildingPlanner.Plan(request.Player, request.Piece, request.Sources);
+        var costs = PathOfValheiman.BuildCosts(request.Player, request.Piece);
+        var plan = BuildingPlanner.Plan(request.Player, request.Piece, request.Sources, costs);
         if (plan == null || !plan.MatchesChoices(request.Choices)) { Missing(request.Player); return false; }
         var snapshots = MaterialSources.Snapshots(plan.Debits.Select(d => d.Inventory), request.Player);
         var execution = new Execution { Request = request, Cheated = plan.Debits.Any(d => d.Item.m_cheated) };
@@ -304,6 +307,7 @@ internal static class BuildingExecution
                 else
                 {
                     paidPiece = request.Piece;
+                    paidCosts = costs;
                     CloseInfinityUndo(execution);
                 }
             }
@@ -326,7 +330,13 @@ internal static class BuildingExecution
     private static void Consume(Player player, Piece.Requirement[] requirements, int quality, int itemQuality, int multiplier)
     {
         if (context == player && paidPiece && ReferenceEquals(requirements, paidPiece.m_resources))
-        { paidPiece = null; return; }
+        {
+            paidPiece = null;
+            var charged = paidCosts;
+            paidCosts = null;
+            PathOfValheiman.AfterBuild(player, charged, quality, multiplier);
+            return;
+        }
         player.ConsumeResources(requirements, quality, itemQuality, multiplier);
     }
 

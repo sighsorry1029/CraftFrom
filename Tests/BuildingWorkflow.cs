@@ -112,6 +112,26 @@ internal static class BuildingWorkflow
         log($"CFC_BUILDING_SUITE_PASS {passed} native placement groups; original UpdatePlacement/payment/tail and network pieces; controlled ghost geometry and deferred callback, no real input/login simulation");
     }
 
+    internal static IEnumerator PovDiscountedPlacement(Action<string> log)
+    {
+        using var f = new Fixture(log);
+        f.Initialize();
+        yield return null;
+        f.CheckStationReady();
+        PovChecks.AddStat("ChestsBuilding", 1);
+        PovChecks.AddStat("BuildCostReductionPct", 0.5f);
+        var bill = PathOfValheiman.BuildCosts(f.Player, f.Piece);
+        int price = bill.Single(r => r.m_resItem && r.m_amount > 0).m_amount;
+        Check(price > 0 && price < f.Required, "PoV building reduction did not apply");
+        var stock = f.Add(f.Near.GetInventory(), price + 3, 0, 0);
+        f.Click();
+        Check(f.NativePlacements == 1 && f.Outputs.Count == 1 && stock.m_stack == 3 &&
+            State(f.Outputs[0]).GetLong(ZDOVars.s_creator) == f.Player.GetPlayerID(),
+            $"Discounted placed wall or payment mismatch: price={price}, left={stock.m_stack}, placed={f.NativePlacements}");
+        f.Update(false);
+        Check(stock.m_stack == 3 && f.Outputs.Count == 1, "Placement charged twice");
+    }
+
     private static void NativeBoundaryAndSplitPayment(Fixture f)
     {
         Check(Harmony.GetPatchInfo(Update)?.Transpilers.Any(p => p.owner == Plugin.Id + ".Building") == true,

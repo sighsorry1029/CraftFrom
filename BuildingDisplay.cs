@@ -178,6 +178,13 @@ internal static class BuildingDisplay
         }
     }
 
+    internal static bool OwnsRow(Player p, Piece.Requirement row) => selected && BuildingExecution.Handles(p, selected) && Array.IndexOf(selected.m_resources,row) >= 0;
+
+    internal static bool UsesShared(Player player, Piece piece, Player.RequirementMode mode) =>
+        mode == Player.RequirementMode.CanBuild && nativeOnlyDepth == 0 &&
+        (hudDepth > 0 || query.Player == player && query.Piece == piece && query.Depth == requirementsDepth && query.Depth > 0) &&
+        BuildingExecution.Handles(player, piece);
+
     internal static int CountForBuilding(int original, Player player, Piece piece, Player.RequirementMode mode)
     {
         bool forPlacement = query.Player == player && query.Piece == piece && query.Depth == requirementsDepth && query.Depth > 0;
@@ -218,7 +225,7 @@ internal static class BuildingDisplay
             {
                 int needed = req.GetAmount(quality) * craftMultiplier;
                 if (needed <= 0) return;
-                int available = BuildingPlanner.Count(player, req);
+                int available = BuildingPlanner.Count(player, req, selected);
                 var label = Labels.GetValue(elementRoot, FindLabel);
                 label.SetText("{0}/{1}", available, needed);
                 // Each row still shows its own price. Repeated rows share the

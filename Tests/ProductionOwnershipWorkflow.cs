@@ -38,7 +38,7 @@ internal static class ProductionOwnershipWorkflow
         internal ZRpc Client;
         internal ZDO Actor;
         internal long Nonce;
-        internal ZDOID Wanted;
+        internal ZDOID Wanted, Facility;
         internal readonly Dictionary<long, float> Ranges = new();
         internal readonly List<ChestAuthority.Transfer> Replies = new();
         internal readonly List<ChestAuthority.Transfer> Requests = new();
@@ -90,8 +90,8 @@ internal static class ProductionOwnershipWorkflow
         endpoint.Client.Register<long, long, ZPackage>(Exchange, (rpc, from, to, packet) =>
         {
             Check(from == ZNet.GetUID() && to == uid, "Exchange peer identity was not authenticated");
-            Check(packet.Size() == 80, "Ownership v4 packet is not the fixed 80-byte contract");
             var transfer = ChestAuthority.Transfer.Read(packet);
+            Check(packet.Size() == (!transfer.Reply && transfer.DataRevision == 5u ? 88 : 80), "Unexpected ownership packet size");
             Check(packet.GetPos() == packet.Size(), "Exchange packet contained trailing bytes");
             if (!transfer.Reply)
             {
@@ -99,7 +99,7 @@ internal static class ProductionOwnershipWorkflow
                 return;
             }
             Check(transfer.Nonce == endpoint.Nonce && transfer.Chest == endpoint.Wanted &&
-                transfer.Character == endpoint.Actor.m_uid, "Reply target/nonce/character mismatch");
+                transfer.Character == (endpoint.Facility != ZDOID.None ? endpoint.Facility : endpoint.Actor.m_uid), "Reply target/nonce/character mismatch");
             endpoint.Replies.Add(transfer);
         });
         ZNet.instance.GetPeers().Add(endpoint.Peer);
@@ -125,7 +125,7 @@ internal static class ProductionOwnershipWorkflow
         throw new TimeoutException(stage);
     }
 
-    private static void Exercise(Action<string> log)
+    internal static void Exercise(Action<string> log, bool pov = false)
     {
         var position = new Vector3(563, 155, 582);
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -157,6 +157,45 @@ internal static class ProductionOwnershipWorkflow
             string woodName = wood.GetComponent<ItemDrop>().m_itemData.m_shared.m_name;
             Check(chest.GetInventory().AddItem(wood, 3), "Unable to seed chest inventory");
             byte[] stock = chestState.GetByteArray(ZDOVars.s_items).ToArray();
+            if (pov)
+            {
+                var special = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("PT_RunicAnvil"),position,Quaternion.identity);
+                targets.Add(special);
+                var ledger = special.GetComponent<ZNetView>().GetZDO();
+                ledger.Set(ZDOVars.s_creator,5090123L);
+                ledger.Set("pt.anvil.stock.v1","PT_AzuriteDust=1");
+                Race(peers,ledger,4);
+                Check(ledger.GetString("pt.anvil.stock.v1")=="PT_AzuriteDust=1","Role 4 transfer changed ledger");
+                foreach (var peer in peers)
+                {
+                    var machine = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("smelter"),position+Vector3.left,Quaternion.identity);
+                    targets.Add(machine);
+                    var machineState=machine.GetComponent<ZNetView>().GetZDO();
+                    machineState.Set(ZDOVars.s_creator,5090123L);
+                    machineState.Set("pt.b.chestfeed",1f);
+                    machineState.SetOwner(peer.Peer.m_uid);
+                    peer.Facility=machineState.m_uid;
+                }
+                // Remove the special store from the automatic feed search radius.
+                special.transform.position += Vector3.forward*40f;
+                chest.m_privacy=Container.PrivacySetting.Private;
+                // The second client owns a tagged machine built by the chest creator.
+                // A claimed creator ID in its packet cannot authorize the private chest.
+                var visitor=peers[1];
+                visitor.Replies.Clear();
+                visitor.Nonce+=10;
+                visitor.Wanted=chestState.m_uid;
+                var forged=new ChestAuthority.Transfer { Nonce=visitor.Nonce, Character=visitor.Facility, Chest=visitor.Wanted,
+                    Generation=chestState.OwnerRevision, DataRevision=5, FeedOperator=5090123L, Expiry=ZNet.instance.GetTimeSeconds()+5 };
+                visitor.Client.Invoke(Exchange,visitor.Peer.m_uid,server,forged.Write());
+                Pump(peers,()=>visitor.Replies.Count==1,"private feed denial");
+                Check(!visitor.Replies[0].Granted && chestState.IsOwner(),"Remote machine owner gained private chest control");
+                chest.m_privacy=Container.PrivacySetting.Public;
+                Race(peers,chestState,5);
+                Check(chest.GetInventory().CountItems(woodName)==3 && stock.SequenceEqual(chestState.GetByteArray(ZDOVars.s_items)),"Role 5 handoff mutated unpaid stock");
+                log("CFC_POV_TCP_PASS two independent machine owners and two repair users, one grant per generation, stale replay denied");
+                return;
+            }
             Race(peers, chestState);
             Check(chest.GetInventory().CountItems(woodName) == 3 && stock.SequenceEqual(chestState.GetByteArray(ZDOVars.s_items)),
                 "Chest ownership exchange changed inventory");
@@ -251,7 +290,7 @@ internal static class ProductionOwnershipWorkflow
             {
                 Nonce = endpoint.Nonce,
                 Chest = state.m_uid,
-                Character = endpoint.Actor.m_uid,
+                Character = endpoint.Facility != ZDOID.None ? endpoint.Facility : endpoint.Actor.m_uid,
                 Generation = generation,
                 DataRevision = role,
                 Expiry = ZNet.instance.GetTimeSeconds() + 5.0

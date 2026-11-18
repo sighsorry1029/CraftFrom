@@ -36,15 +36,16 @@ internal static class MaterialSources
     internal static ExtraInventory Find(Inventory inventory) =>
         inventory != null && Extra.TryGetValue(inventory, out var source) ? source : null;
     internal static bool IsWorld(Inventory inventory, Container chest) => chest || Find(inventory)?.Target != null;
-    internal static bool Allows(Inventory inventory, ItemDrop.ItemData item) => Find(inventory)?.Allows(item) ?? true;
+    internal static bool Allows(Inventory inventory, ItemDrop.ItemData item) => !PathOfValheiman.Locked(item) && (Find(inventory)?.Allows(item) ?? true);
 
-    internal static IEnumerable<(Inventory Inventory, Container Chest)> Read(Player player, IReadOnlyList<Container> chests, Vector3 origin, bool byDistance = true)
+    internal static IEnumerable<(Inventory Inventory, Container Chest)> Read(Player player, IReadOnlyList<Container> chests, Vector3 origin, bool byDistance = true, bool allowWorld = true)
     {
         var visited = new HashSet<Inventory>();
         var backpack = player.GetInventory();
         if (backpack != null && visited.Add(backpack)) yield return (backpack, null);
         foreach (var carried in CarriedContainers.Read(player))
             if (visited.Add(carried.Inventory)) yield return (carried.Inventory, null);
+        if (!allowWorld) yield break;
         var drawers = DrawerStorage.Nearby(player);
         if (drawers.Count == 0)
         {
@@ -72,6 +73,7 @@ internal static class MaterialSources
     internal static bool Remove(Inventory inventory, ItemDrop.ItemData item, int amount)
     {
         var source = Find(inventory);
+        if (PathOfValheiman.Locked(item)) return false;
         if (source != null && (!source.Ready() || !source.BeforeRemove(item))) return false;
         if (source != null) source.Mutating = true;
         try

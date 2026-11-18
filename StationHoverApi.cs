@@ -112,7 +112,7 @@ internal static class StationHoverQueries
                 ChestAuthority.CanQuery(c)).ToArray();
             var plan = ProductionPlanner.PlanStation(player, station, fuel, sources, int.MaxValue);
             status ??= Status(station, fuel, busy, completedSlots);
-            int limit = status == "ready" ? ProductionPlanner.Limit(station, fuel, fillAll) : 0;
+            int limit = status == "ready" ? ProductionPlanner.Limit(station, fuel, fillAll || PovStations.BatchCook(station,fuel)) : 0;
 
             cached = Summarize(plan, status, limit, fillAll, completedSlots);
             cachedPlayer = player;
@@ -140,12 +140,12 @@ internal static class StationHoverQueries
         if (busy) return "busy";
         if (station is Fermenter fermenter)
         {
-            if (ProductionFacilities.FermenterReady(fermenter)) return "collect";
+            if (PovStations.Ready(fermenter)) return "collect";
             // Match the native tooltip's cached shelter state. Refreshing cover
             // here can reset the fermentation timer and would make hover mutate.
-            if (!ProductionFacilities.FermenterHasRoof(fermenter)) return "need-roof";
-            if (ProductionFacilities.FermenterExposed(fermenter)) return "exposed";
-            if (!ProductionFacilities.FermenterEmpty(fermenter)) return "fermenting";
+            if (!PovStations.Second(fermenter) && !ProductionFacilities.FermenterHasRoof(fermenter)) return "need-roof";
+            if (!PovStations.Second(fermenter) && ProductionFacilities.FermenterExposed(fermenter)) return "exposed";
+            if (!ProductionFacilities.FermenterEmpty(fermenter) && !PovStations.Second(fermenter)) return "fermenting";
         }
         if (!fuel && station is CookingStation cooking)
         {

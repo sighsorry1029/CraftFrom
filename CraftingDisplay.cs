@@ -80,14 +80,21 @@ internal static class CraftingDisplay
         }
     }
 
+    internal static bool SharedPanel => OwnsRecipe(selectedRecipe);
+    internal static bool OwnsRecipe(Recipe recipe) => PathOfValheiman.Active && recipe &&
+        (CraftExecution.Active?.Recipe == recipe || panel != Panel.None && Player.m_localPlayer && !Free(Player.m_localPlayer)) &&
+        PathOfValheiman.NormalCraft(recipe, recipe == selectedRecipe ? Excluded : null);
+
     private static bool TryPlan(Player player, Recipe recipe, int quality, int multiplier, out CraftPlan plan)
     {
+        if (!PathOfValheiman.CanManage || !PathOfValheiman.NormalCraft(recipe,recipe == selectedRecipe ? Excluded : null)) { plan = null; return false; }
         plan = CraftExecution.Active;
         if (panel != Panel.List && plan != null && ReferenceEquals(plan.Player, player) &&
             ReferenceEquals(plan.Recipe, recipe) && plan.Quality == quality && plan.Multiplier == multiplier) return true;
+        if (plan != null && plan.Player == player && plan.Recipe == recipe && panel != Panel.List) { plan = null; return true; }
         plan = null;
         if (panel == Panel.None || !player || player != Player.m_localPlayer || Free(player)) return false;
-        plan = RecipePlanner.Preview(player, recipe, quality, multiplier, Excluded);
+        plan = RecipePlanner.Preview(player, recipe, quality, multiplier, recipe == selectedRecipe ? Excluded : null);
         return true;
     }
 
@@ -107,7 +114,7 @@ internal static class CraftingDisplay
     {
         private static void Prefix(Player player, Recipe recipe, ItemDrop.ItemData item, ref bool canCraft)
         {
-            if (panel != Panel.List || item == null || !canCraft || Free(player)) return;
+            if (!PathOfValheiman.CanManage || !PathOfValheiman.NormalCraft(recipe,item) || panel != Panel.List || item == null || !canCraft || Free(player)) return;
             canCraft = RecipePlanner.Preview(player, recipe, item.m_quality + 1, 1, item) != null;
         }
     }
@@ -134,7 +141,7 @@ internal static class CraftingDisplay
             int craftMultiplier, ref int __result)
         {
             var player = Player.m_localPlayer;
-            if (!__instance.m_requireOnlyOneIngredient || !player ||
+            if (!PathOfValheiman.CanManage || PathOfValheiman.Active && !OwnsRecipe(__instance) || !__instance.m_requireOnlyOneIngredient || !player ||
                 (panel == Panel.None && CraftExecution.Active == null)) return true;
             singleReqItem = player.GetFirstRequiredItem(player.GetInventory(), __instance, quality, out need, out int extra, craftMultiplier);
             if (singleReqItem == null)
@@ -160,10 +167,12 @@ internal static class CraftingDisplay
         private static void Postfix(InventoryGui __instance, List<Piece.Requirement> ___m_reqList,
             Player player, bool allowedQuality, int quality, int amount)
         {
-            if (!allowedQuality || !selectedRecipe || player != Player.m_localPlayer || Free(player)) return;
+            if (!PathOfValheiman.CanManage || !PathOfValheiman.NormalCraft(selectedRecipe,Excluded) || !allowedQuality || !selectedRecipe || player != Player.m_localPlayer || Free(player)) return;
             var slots = __instance.m_recipeRequirementList;
             if (slots.Length == 0 || ___m_reqList.Count == 0) return;
             var resources = selectedRecipe.m_resources;
+            if (PathOfValheiman.DoublePot(player,Excluded) && amount > 0 && amount <= int.MaxValue/2 &&
+                RecipePlanner.Preview(player,selectedRecipe,quality,amount*2,Excluded) != null) amount *= 2;
             var rows = RecipePlanner.Rows(player, selectedRecipe, quality, amount, Excluded);
             // Use the filtered requirements vanilla just displayed, in the same paged
             // order. Matching occurrences also handles two slots using the same object.

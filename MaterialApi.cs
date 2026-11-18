@@ -139,7 +139,7 @@ internal static class MaterialPolicies
 
     internal static bool IsProtected(GameObject instance) => instance && Policies.Values.Any(p => p.Matches(instance));
 
-    internal static bool SourceAllowed(Container chest) => chest && !IsProtected(chest.gameObject);
+    internal static bool SourceAllowed(Container chest) => chest && !IsProtected(chest.gameObject) && !PovRunes.Special(chest);
 
     internal static bool OwnsDestination(string provider, ZDO state) => provider != null && state != null &&
         Policies.TryGetValue(provider, out var policy) && policy.Active && policy.Access != null &&

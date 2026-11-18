@@ -134,6 +134,11 @@ internal static class ChestCatalog
     internal static bool CheckPrivacy(Container chest, ZDO state, long playerId)
     {
         if (state.GetLong(ZDOVars.s_creator, 0L) == 0L) return false;
+        return AccessFor(chest,playerId);
+    }
+
+    internal static bool AccessFor(Container chest, long playerId)
+    {
         creatorReadDepth++;
         try { return CheckContainerAccess(chest, playerId); }
         finally { creatorReadDepth--; }

@@ -90,7 +90,7 @@ internal static class ProductionPlanner
             return float.IsNaN(available) || float.IsInfinity(available) ? 0 : Math.Max(0, Mathf.FloorToInt(available));
         }
         if (station is Smelter smelter) return Math.Max(0, smelter.m_maxOre - zdo.GetInt(ZDOVars.s_queued));
-        if (station is Fermenter fermenter) return ProductionFacilities.FermenterEmpty(fermenter) ? 1 : 0;
+        if (station is Fermenter fermenter) return PovStations.PromotionPending(fermenter) ? 0 : ProductionFacilities.FermenterEmpty(fermenter) ? (PovStations.Double(fermenter) ? 2 : 1) : PovStations.Second(fermenter,true) ? 1 : 0;
         if (station is Turret turret) return turret.GetAmmo() < 0 ? 0 : Math.Max(0, turret.m_maxAmmo - turret.GetAmmo());
         var cooking = (CookingStation)station;
         if (cooking.m_requireFire && !FireLit(cooking)) return 0;
@@ -127,8 +127,23 @@ internal static class ProductionPlanner
     // Turrets cannot mix ammunition within one fill. Choose once using the same
     // backpack-grid/list/chest ordering, then plan only that prefab for this batch.
     internal static List<ProductionDebit> PlanStation(Player player, Component station, bool fuel,
-        IReadOnlyList<Container> chests, int limit, ItemDrop.ItemData selected = null)
+        IReadOnlyList<Container> chests, int limit, ItemDrop.ItemData selected = null, bool batchCook = false)
     {
+        if (batchCook && selected != null && !fuel && station is CookingStation)
+        {
+            var inputs = Inputs(station, false);
+            var origin = station.transform.position;
+            var order = Plan(player, inputs, chests, limit, selected, origin: origin);
+            if (order.Count == 0) return order;
+            limit -= order[0].Amount;
+            if (limit <= 0) return order;
+            var first = order[0].Input;
+            var same = Plan(player, new[] { first }, chests, limit, filter: i => i != selected, origin: origin);
+            order.AddRange(same);
+            limit -= same.Sum(d => d.Amount);
+            if (limit > 0) order.AddRange(Plan(player, inputs, chests, limit, filter: i => !Matches(i, first), origin: origin));
+            return order;
+        }
         if (!(station is Turret turret)) return Plan(player, Inputs(station, fuel), chests, limit, selected, origin: station.transform.position);
         if (!Supports(station, fuel) || limit <= 0) return new List<ProductionDebit>();
         ItemDrop chosen;

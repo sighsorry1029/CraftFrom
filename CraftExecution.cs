@@ -22,6 +22,7 @@ internal static class CraftExecution
     private static CraftPlan executing;
     private static bool enterOriginal;
     private static bool paid;
+    internal static bool InCraft => executing != null;
     internal static CraftPlan Active => paid ? null : executing;
 
     internal static void Cancel()
@@ -31,6 +32,12 @@ internal static class CraftExecution
     }
 
     private static bool Prefix(InventoryGui __instance, Player player)
+    {
+        if (!PathOfValheiman.CanManage || PathOfValheiman.Active && executing == null) return true;
+        return Begin(__instance, player);
+    }
+
+    internal static bool Begin(InventoryGui __instance, Player player)
     {
         if (executing != null)
         {
@@ -45,12 +52,13 @@ internal static class CraftExecution
         var gui = __instance;
         var recipe = RecipeField(gui);
         var upgrade = Upgrade(gui);
+        if (!PathOfValheiman.NormalCraft(recipe,upgrade)) return true;
         int quality = upgrade == null ? 1 : upgrade.m_quality + 1;
         int count = Multiplier(gui);
         int variant = Variant(gui);
         var station = player.GetCurrentCraftingStation();
         var nearby = ChestCatalog.Nearby(player, station).ToArray();
-        var plan = RecipePlanner.Plan(player, recipe, quality, count, nearby, upgrade);
+        var plan = PlanOrder(player, recipe, quality, count, nearby, upgrade);
         if (plan == null)
         {
             Missing(player);
@@ -84,8 +92,8 @@ internal static class CraftExecution
 
                 // Read the owner's current stack objects after synchronization. If the
                 // displayed ingredient or quality disappeared, require a new craft.
-                var current = RecipePlanner.Plan(player, recipe, quality, count, chests, upgrade);
-                if (current == null || !current.MatchesChoices(choices))
+                var current = PlanOrder(player, recipe, quality, count, chests, upgrade);
+                if (!PathOfValheiman.NormalCraft(recipe,upgrade) || current == null || current.Multiplier != plan.Multiplier || !current.MatchesChoices(choices))
                 {
                     Missing(player);
                     return;
@@ -99,6 +107,16 @@ internal static class CraftExecution
             throw;
         }
         return false;
+    }
+
+    private static CraftPlan PlanOrder(Player p, Recipe recipe, int quality, int count, Container[] chests, ItemDrop.ItemData upgrade)
+    {
+        if (PathOfValheiman.DoublePot(p,upgrade) && count > 0 && count <= int.MaxValue/2)
+        {
+            var doubled = RecipePlanner.Plan(p,recipe,quality,count*2,chests,upgrade);
+            if (doubled != null) return doubled;
+        }
+        return RecipePlanner.Plan(p,recipe,quality,count,chests,upgrade);
     }
 
     private static int Multiplier(InventoryGui gui) => Multi(gui) ? gui.m_multiCraftAmount : 1;
@@ -173,13 +191,23 @@ internal static class CraftExecution
     private static void PaySingle(Inventory inventory, string name, int count, int quality, bool worldLevel)
     {
         if (executing == null) inventory.RemoveItem(name, count, quality, worldLevel);
-        else Pay();
+        else if (executing.Selected?.m_shared.m_name != name || executing.Selected.m_quality != quality || executing.SelectedAmount != count)
+            throw new InvalidOperationException("Selected crafting ingredient changed.");
+        else if (PathOfValheiman.SpendSingle(inventory)) Pay();
+        else if (!paid && executing.Debits.All(d => MaterialSources.Ready(d.Inventory, d.Chest) && d.Inventory.ContainsItem(d.Item) && d.Item.m_stack >= d.Amount)) paid = true;
+        else throw new InvalidOperationException("Saved ingredient changed before crafting.");
     }
 
     private static void PayRecipe(Player player, Piece.Requirement[] requirements, int quality, int itemQuality, int multiplier)
     {
         if (executing == null) player.ConsumeResources(requirements, quality, itemQuality, multiplier);
-        else Pay();
+        else
+        {
+            if (!ReferenceEquals(requirements,executing.Recipe.m_resources) || quality != executing.Quality || multiplier != executing.Multiplier)
+                throw new InvalidOperationException("The recipe or quantity changed during crafting.");
+            Pay();
+            PathOfValheiman.AfterCraft(player, requirements, quality, multiplier);
+        }
     }
 
     private static void Pay()
