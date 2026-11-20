@@ -14,10 +14,12 @@ internal abstract class ExtraInventory
     internal bool Mutating;
     internal virtual Component Target => null;
     internal virtual ItemDrop.ItemData Parent => null;
+    internal virtual bool PersistsParentData => false;
     internal abstract bool Ready();
     internal virtual bool Allows(ItemDrop.ItemData item) => true;
     internal virtual bool BeforeRemove(ItemDrop.ItemData item) => Allows(item);
     internal abstract void Save();
+    internal virtual void SaveRestored() => Save();
 }
 
 internal static class MaterialSources
@@ -45,6 +47,8 @@ internal static class MaterialSources
         if (backpack != null && visited.Add(backpack)) yield return (backpack, null);
         foreach (var carried in CarriedContainers.Read(player))
             if (visited.Add(carried.Inventory)) yield return (carried.Inventory, null);
+        foreach (var inventory in CarriedMaterialProviders.Read(player))
+            if (visited.Add(inventory)) yield return (inventory, null);
         if (!allowWorld) yield break;
         var drawers = DrawerStorage.Nearby(player);
         if (drawers.Count == 0)
@@ -105,11 +109,12 @@ internal static class MaterialSources
             .Append(player.GetInventory()).Distinct().Select(i => new InventorySnapshot(i)).ToArray();
     }
 
-    internal static void Restored(Inventory inventory) => Find(inventory)?.Save();
+    internal static void Restored(Inventory inventory) => Find(inventory)?.SaveRestored();
 
     internal static void Reset()
     {
         CarriedContainers.Reset();
+        CarriedMaterialProviders.Reset();
         DrawerStorage.Reset();
         Extra = new ConditionalWeakTable<Inventory, ExtraInventory>();
     }

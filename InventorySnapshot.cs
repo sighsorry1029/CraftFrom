@@ -53,7 +53,7 @@ internal sealed class InventorySnapshot
             current == null ? saved == null : current.Count == saved.Count &&
                 saved.All(p => current.TryGetValue(p.Key, out var value) && value == p.Value);
 
-        internal void Restore()
+        internal void Restore(bool keepParentData)
         {
             Item.m_stack = Stack;
             Item.m_gridPos = Position;
@@ -62,6 +62,7 @@ internal sealed class InventorySnapshot
             Item.m_worldLevel = Values.m_worldLevel; Item.m_pickedUp = Values.m_pickedUp; Item.m_shared = Values.m_shared;
             Item.m_crafterID = Values.m_crafterID; Item.m_crafterName = Values.m_crafterName; Item.m_equipped = Values.m_equipped;
             Item.m_dropPrefab = Values.m_dropPrefab; Item.m_lastAttackTime = Values.m_lastAttackTime; Item.m_lastProjectile = Values.m_lastProjectile;
+            if (keepParentData) return;
             Item.m_customData = CustomData;
             if (CustomData == null) return;
             CustomData.Clear();
@@ -91,6 +92,12 @@ internal sealed class InventorySnapshot
 
     internal static void RestoreAll(InventorySnapshot[] snapshots)
     {
+        // A registered provider validates and writes its own serialized carrier.
+        // Restoring the backpack's older dictionary first would bypass that validation.
+        HashSet<ItemDrop.ItemData> carriers = null;
+        foreach (var snapshot in snapshots)
+            if (MaterialSources.Find(snapshot.inventory) is { PersistsParentData: true } source)
+                (carriers ??= new HashSet<ItemDrop.ItemData>()).Add(source.Parent);
         var dirty = new List<Inventory>();
         foreach (var snapshot in snapshots)
         {
@@ -99,7 +106,7 @@ internal sealed class InventorySnapshot
             items.Clear();
             foreach (var entry in snapshot.entries)
             {
-                entry.Restore();
+                entry.Restore(carriers?.Contains(entry.Item) == true);
                 items.Add(entry.Item);
             }
             dirty.Add(snapshot.inventory);

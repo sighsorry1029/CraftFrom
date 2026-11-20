@@ -231,6 +231,7 @@ internal static class ChestCatalog
     {
         if (!player) return Array.Empty<Container>();
         CarriedContainers.Read(player);
+        CarriedMaterialProviders.Refresh(player);
         DrawerStorage.Nearby(player);
         var inventory = player.GetInventory();
         if (!ReferenceEquals(playerInventory, inventory))

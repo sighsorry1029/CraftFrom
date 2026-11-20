@@ -21,10 +21,45 @@ internal static class CompatibilityChecks
             if (Chainloader.PluginInfos.ContainsKey(entry.Item1))
                 yield return (entry.Item2 + "NativeSaveRollback", f => Carrier(f, entry.Item1, entry.Item2, entry.Item3, entry.Item4));
         if (Chainloader.PluginInfos.ContainsKey("kg.ItemDrawers")) yield return ("KGDrawerDebitAndReentry", Drawer);
+        if (Chainloader.PluginInfos.ContainsKey("sighsorry.TrollingFishing")) yield return ("FishingRodMaterialUseAndRollback", FishingRod);
         if (Chainloader.PluginInfos.ContainsKey("Azumatt.WardIsLove")) yield return ("WardIsLovePermissions", Ward);
         if (Chainloader.PluginInfos.ContainsKey("randyknapp.mods.epicloot")) yield return ("EpicLootExactPaymentRewardsRollback", EpicLoot);
     }
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+
+    private static IEnumerator FishingRod(F f)
+    {
+        var type = Chainloader.PluginInfos["sighsorry.TrollingFishing"].Instance.GetType().Assembly.GetType("TrollingFishing.FishingOverrideSystem", true);
+        var rod = f.Add(f.Bag, "FishingRod", 1);
+        var temporary = new Inventory("seed", null, 2, 1);
+        var bait = f.Add(temporary, "FishingBait", 3);
+        var store = AccessTools.DeclaredMethod(type, "SaveFishingRodBagStoredItems");
+        store.Invoke(null, new object[] { rod, new List<ItemDrop.ItemData> { bait }, null });
+        int Stock() => API.GetAvailableMaterialCount(f.Player, "FishingBait", null);
+        Check(Stock() == 3, "Closed fishing rod stock was not counted");
+        var result = new Result();
+        f.Track(API.RequestMaterialUse(f.Player, new[] { "FishingBait" }, new[] { 1 }, 2, null, () => true,
+            (n, commit) => { if (n == 0) commit(); }, n => { }, result.Complete));
+        yield return result.Wait();
+        Check(result.Units == 1 && Stock() == 2, "Fishing rod did not retain the paid unit and roll back the unpaid unit");
+        var saved = new ZPackage();
+        f.Bag.Save(saved);
+        f.Bag.RemoveAll();
+        Check(Stock() == 0, "Unequipped and removed fishing rod remained visible");
+        saved.SetPos(0); f.Bag.Load(saved);
+        Check(Stock() == 2, "Rod item lost its serialized bait count after reload");
+        rod = f.Bag.GetAllItems().Single(i => i.m_dropPrefab.name == "FishingRod");
+        var conflict = new Result();
+        f.Track(API.RequestMaterialUse(f.Player, new[] { "FishingBait" }, new[] { 1 }, 1, null, () => true,
+            (_, __) =>
+            {
+                bait.m_stack = 7;
+                store.Invoke(null, new object[] { rod, new List<ItemDrop.ItemData> { bait }, null });
+            }, _ => { }, conflict.Complete));
+        yield return conflict.Wait();
+        Check(conflict.Status == "rollback-failed" && conflict.Units == 0 && Stock() == 7,
+            "Rollback replaced a newer serialized fishing bag or reported a successful operation");
+    }
     private static IEnumerator Carrier(F f, string id, string name, string prefab, string input)
     {
         var assembly = Chainloader.PluginInfos[id].Instance.GetType().Assembly;
