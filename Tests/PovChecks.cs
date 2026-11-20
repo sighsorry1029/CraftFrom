@@ -41,10 +41,14 @@ internal static class PovChecks
             f.SaveNativeSource();
             var sources = new[] { f.Source };
             Check(!PathOfValheiman.ChestsFor(recipe) && !PathOfValheiman.ChestsFor(piece), "Expected fresh character");
+            Check(API.TryGetRecipeRequirement(p, recipe, null, 1, 1, 0, out int available, out int needed, out _) &&
+                available == 0 && needed == 2, "External recipe quote ignored the locked chest node");
             Check(RecipePlanner.Preview(p, recipe, 1, 1, null) == null && BuildingPlanner.Plan(p, piece, sources) == null, "Locked chest contributed materials");
             Set("ChestsBuilding", 1);
             Check(!PathOfValheiman.ChestsFor(recipe) && BuildingPlanner.Plan(p, piece, sources) != null, "Building-only entitlement leaked across actions");
             Set("CraftFromChests", 1);
+            Check(API.TryGetRecipeRequirement(p, recipe, null, 1, 2, 0, out available, out needed, out _) &&
+                available == 2 && needed == 4, "External recipe quote did not follow the unlocked node or batch");
             Check(RecipePlanner.Preview(p, recipe, 1, 1, null) != null && RecipePlanner.Plan(p, recipe, 1, 1, sources) != null, "Unlock did not refresh the displayed quote");
             Set("CraftFromChests", -1);
             Check(RecipePlanner.Preview(p, recipe, 1, 1, null) == null && RecipePlanner.Plan(p, recipe, 1, 1, sources) == null, "Stale privilege survived a respec");
@@ -123,7 +127,16 @@ internal static class PovChecks
                 table.m_craftRequireFire = false;
                 recipe.m_craftingStation = table;
                 int repairCost = PathOfValheiman.Bind<Func<int>>("Loot.UniqueRepair", "get_Cost")();
-                AccessTools.DeclaredMethod(typeof(InventoryGui), "RepairOneItem").Invoke(gui, null);
+                var button = AccessTools.DeclaredMethod(typeof(InventoryGui), "RepairOneItem");
+                button.Invoke(gui, null);
+                if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("sighsorry.RepairRequiresMaterials", out var rrm))
+                {
+                    button.Invoke(gui, null);
+                    Check(equipment.m_durability == 1 && av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + ((long)int.MaxValue + 10),
+                        "Repair button mutated a PoV unique or charged twice before the deferred selection");
+                    AccessTools.DeclaredMethod(rrm.Instance.GetType().Assembly.GetType("RepairRequiresMaterials.RepairService", true),
+                        "UpdatePendingRepair").Invoke(null, null);
+                }
                 Check(equipment.m_durability == equipment.GetMaxDurability() && av.GetString("pt.anvil.stock.v1") ==
                     "PT_AzuriteDust=" + ((long)int.MaxValue + 10 - repairCost), "Unique repair did not exchange its native dust price for restored durability; got " + av.GetString("pt.anvil.stock.v1") + " durability=" + equipment.m_durability);
                 equipment.m_durability = 1;
@@ -132,6 +145,17 @@ internal static class PovChecks
                 Check((bool)direct.Invoke(null, args) && equipment.m_durability == equipment.GetMaxDurability(), "Direct anvil repair failed: " + args[2]);
                 long expected = (long)int.MaxValue + 10 - 2L * repairCost;
                 Check(av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected, "Direct anvil repair charged an incorrect amount");
+                equipment.m_durability = 1;
+                int callbacks = 0;
+                bool repaired = true;
+                void Report(bool value) { callbacks++; repaired = value; }
+                Check(API.TryRequestPovUniqueRepair(p, equipment, () => false, Report) && callbacks == 1 && !repaired &&
+                    equipment.m_durability == 1 && av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected,
+                    "Rejected selected repair changed the equipment or ledger");
+                Check(API.TryRequestPovUniqueRepair(p, equipment, () => true, Report) && callbacks == 2 && repaired &&
+                    equipment.m_durability == equipment.GetMaxDurability(), "Selected native runic repair did not complete once");
+                expected -= repairCost;
+                Check(av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected, "Selected repair charged the wrong price");
                 var selected = AccessTools.Field(typeof(InventoryGui), "m_craftRecipe");
                 var savedRecipe = selected.GetValue(gui);
                 try

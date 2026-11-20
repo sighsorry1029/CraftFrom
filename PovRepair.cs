@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using BepInEx.Bootstrap;
 
 namespace CraftFrom;
 
@@ -19,6 +20,7 @@ internal static class PovRepair
     private static readonly Func<InventoryGui, ItemDrop.ItemData, bool> CanRepair = AccessTools.MethodDelegate<Func<InventoryGui, ItemDrop.ItemData, bool>>(AccessTools.DeclaredMethod(typeof(InventoryGui), "CanRepair"));
     private static MethodInfo stationRepair, anvilRepair, repairItem;
     private static Func<Container, ItemDrop.ItemData> onAnvil;
+    private static Func<Player, bool> repairButtonOwner;
     private static object pending;
     private static Receipt active;
     private sealed class Receipt
@@ -32,6 +34,13 @@ internal static class PovRepair
 
     internal static void Install(Harmony h)
     {
+        if (Chainloader.PluginInfos.TryGetValue("sighsorry.RepairRequiresMaterials", out var repair))
+        {
+            var provider = repair.Instance.GetType().Assembly.GetType("RepairRequiresMaterials.CraftFromRepairIntegration");
+            var handler = provider?.GetMethod("HandlesRepairButton", new[] { typeof(Player) });
+            if (handler?.IsStatic == true && handler.ReturnType == typeof(bool))
+                repairButtonOwner = (Func<Player, bool>)handler.CreateDelegate(typeof(Func<Player, bool>));
+        }
         atAnvil = PathOfValheiman.Bind<Func<Container, ItemDrop.ItemData>>(Unique, "AtAnvil");
         worn = PathOfValheiman.Bind<Func<ItemDrop.ItemData, bool>>(Unique, "Worn");
         world = PathOfValheiman.Bind<Func<bool>>("CraftAttributes", "get_ChestsForRepair");
@@ -98,7 +107,43 @@ internal static class PovRepair
         p.GetInventory().GetWornItems(list);
         return list.FirstOrDefault(item => CanRepair(gui, item));
     }
-    private static bool Station(InventoryGui __instance) => Begin(__instance, null);
+    private static bool Station(InventoryGui __instance) =>
+        active == null && repairButtonOwner?.Invoke(Player.m_localPlayer) == true || Begin(__instance, null);
+
+    internal static bool Selected(Player player, ItemDrop.ItemData item, Func<bool> validate, Action<bool> completed)
+    {
+        if (!PovRunes.Installed || !PathOfValheiman.Active || item == null || !worn(item)) return false;
+        if (completed == null) throw new ArgumentNullException(nameof(completed));
+        bool reported = false;
+        void Finish(bool success)
+        {
+            if (reported) return;
+            reported = true;
+            try { completed(success); }
+            catch (Exception error) { Plugin.Log.LogWarning($"Selected repair observer failed. {error.GetBaseException().Message}"); }
+        }
+        var station = player ? player.GetCurrentCraftingStation() : null;
+        bool Valid() => MaterialOperations.Usable(player) && station && station == player.GetCurrentCraftingStation() &&
+            PovRunes.AtTable(player) && station.CheckUsable(player, false) && InventoryGui.IsVisible() &&
+            player.GetInventory().ContainsItem(item) && worn(item) && !(bool)auto.GetValue(null) && validate?.Invoke() == true;
+        float before = item.m_durability;
+        try
+        {
+            if (!Valid() || pending != null || active != null || ChestAuthority.IsBusy) Finish(false);
+            else if (player.NoCostCheat() || price() == 0)
+            {
+                repairItem.Invoke(null, new object[] { null, item, null });
+                Finish(item.m_durability > before);
+            }
+            else Begin(null, null, item, Valid, Finish);
+        }
+        catch (Exception error)
+        {
+            Plugin.Log.LogWarning($"Selected runic repair failed. {error.GetBaseException().Message}");
+            Finish(item.m_durability > before);
+        }
+        return true;
+    }
     private static bool Anvil(Container __0) => Begin(null, __0);
     private static bool Direct(Container __0, ItemDrop.ItemData __1, ref string __2, ref bool __result)
     {
@@ -114,40 +159,51 @@ internal static class PovRepair
         if (__result) __2 = null;
         return false;
     }
-    private static bool Begin(InventoryGui gui, Container at, ItemDrop.ItemData direct = null)
+    private static bool Begin(InventoryGui gui, Container at, ItemDrop.ItemData direct = null,
+        Func<bool> selectedValid = null, Action<bool> completed = null)
     {
         var p = Player.m_localPlayer;
-        if (!PathOfValheiman.Active || !p || p.NoCostCheat() || price() == 0 || (bool)auto.GetValue(null)) return true;
+        if (!PathOfValheiman.Active || !p || p.NoCostCheat() || price() == 0 || (bool)auto.GetValue(null))
+        { completed?.Invoke(false); return true; }
         if (active != null)
         {
+            if (completed != null) { completed(false); return false; }
             if (!active.Enter || active.Anvil != at || active.Player != p) return false;
             active.Enter = false;
             return true;
         }
         if (direct == null && (at ? !PovRunes.Open(at) : !gui || !PovRunes.AtTable(p))) return true;
         var target = direct ?? (at ? atAnvil(at) : First(gui, p));
-        if (target == null || !worn(target)) return true;
-        if (pending != null || ChestAuthority.IsBusy) return false;
+        if (target == null || !worn(target)) { completed?.Invoke(false); return true; }
+        if (pending != null || ChestAuthority.IsBusy) { completed?.Invoke(false); return false; }
         var station = p.GetCurrentCraftingStation();
         var cost = price();
         var plan = Plan(p, at, cost, out _);
-        if (plan == null) { p.Message(MessageHud.MessageType.Center, shortage(cost)); return false; }
+        if (plan == null) { completed?.Invoke(false); p.Message(MessageHud.MessageType.Center, shortage(cost)); return false; }
         var choices = plan.CaptureChoices();
         var chests = plan.Debits.Where(d => d.Chest).Select(d => d.Chest).Distinct().ToList();
         if (at && !chests.Contains(at)) chests.Add(at);
         var ticket = pending = new object();
         float before = target.m_durability;
-        bool inCall = true;
+        bool inCall = true, repairedHere = false;
         try
         {
             ChestAuthority.Acquire(p, chests, granted =>
             {
+                try { Apply(granted); }
+                catch (Exception error) when (completed != null)
+                { Plugin.Log.LogWarning($"Selected runic repair interrupted. {error.GetBaseException().Message}"); }
+                finally { completed?.Invoke(target.m_durability > before && repairedHere); }
+            }, inventories: plan.Debits.Select(d => d.Inventory));
+
+            void Apply(bool granted)
+            {
                 if (pending != ticket) return;
                 pending = null;
-                if (direct != null && !inCall) return; // synchronous public caller has already observed failure
+                if (direct != null && selectedValid == null && !inCall) return; // synchronous public caller has already observed failure
                 if (!granted || !p || p != Player.m_localPlayer || p.IsDead() || p.IsTeleporting() ||
                     direct == null && !InventoryGui.IsVisible() || cost != price() || p.NoCostCheat() || target.m_durability != before ||
-                    chests.Any(c => !ChestAuthority.Ready(c)) ||
+                    chests.Any(c => !ChestAuthority.Ready(c)) || selectedValid != null && !selectedValid() ||
                     (direct != null ? !p.GetInventory().ContainsItem(target) && onAnvil(at) != target : at ? !PovRunes.Open(at) || atAnvil(at) != target :
                     !gui || !station || p.GetCurrentCraftingStation() != station || !station.CheckUsable(p, false) || First(gui, p) != target)) return;
                 var current = Plan(p, at, cost, out _);
@@ -160,7 +216,7 @@ internal static class PovRepair
                     CraftExecution.CommitPayment(current, ref paid);
                     foreach (var chest in current.Debits.Where(d => d.Chest).Select(d => d.Chest).Distinct()) ChestAuthority.Persist(chest);
                     active = receipt;
-                    if (direct != null) repairItem.Invoke(null, new object[] { at, direct, null });
+                    if (direct != null) { repairedHere = true; repairItem.Invoke(null, new object[] { at, direct, null }); }
                     else if (at) anvilRepair.Invoke(null, new object[] { at });
                     else stationRepair.Invoke(gui, null);
                 }
@@ -173,11 +229,19 @@ internal static class PovRepair
                         foreach (var chest in current.Debits.Where(d => d.Chest).Select(d => d.Chest).Distinct()) ChestAuthority.Persist(chest);
                     }
                 }
-            }, inventories: plan.Debits.Select(d => d.Inventory));
+            }
         }
         catch { if (pending == ticket) pending = null; throw; }
         finally { inCall = false; }
         return false;
     }
     internal static void Reset() { pending = null; active = null; }
+}
+
+public static partial class API
+{
+    /// <summary>Handles an explicitly selected worn PoV unique. Invoke after the vanilla button dispatch.
+    /// When handled, completion runs exactly once after the native repair or its rejection.</summary>
+    public static bool TryRequestPovUniqueRepair(Player player, ItemDrop.ItemData item, Func<bool> validate, Action<bool> completed) =>
+        PovRepair.Selected(player, item, validate, completed);
 }
