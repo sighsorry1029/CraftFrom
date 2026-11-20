@@ -27,6 +27,10 @@ internal static partial class ProductionWorkflow
         Check(State(fire).GetFloat(ZDOVars.s_fuel) == 9.25f && stored.m_stack == 7 && ProductionPlanner.Capacity(fire, true) == 0,
             "Native ceiling-full fireplace accepted another fuel item");
         fire.m_maxFuel = 2.5f;
+        WithFillAll(() => fire.Interact(f.Player, false, false));
+        fire.Interact(f.Player, false, false);
+        Check(State(fire).GetFloat(ZDOVars.s_fuel) == 9.25f && stored.m_stack == 7,
+            "Lowering the live maximum spent material or removed stored overflow on E or fill-all");
         State(fire).Set(ZDOVars.s_fuel, 1.8f);
         fire.Interact(f.Player, false, false);
         Check(State(fire).GetFloat(ZDOVars.s_fuel) == 2.5f && stored.m_stack == 6,
