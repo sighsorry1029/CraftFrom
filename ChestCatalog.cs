@@ -151,6 +151,21 @@ internal static class ChestCatalog
         try
         {
             if (WardAccess.Check(point, playerId, target) == false) return false;
+            if (WardAccess.ManagedStorage(target, point, playerId) is bool allowed)
+            {
+                if (!allowed) return false;
+                // STUWard can replace Container.CheckAccess in a managed ward.
+                // Keep the chest's own privacy even when that prefix grants access.
+                if (target is Container chest && chest.m_privacy != Container.PrivacySetting.Public &&
+                    (chest.m_privacy != Container.PrivacySetting.Private || CurrentCreator(chest.GetComponent<Piece>()) != playerId)) return false;
+                if (!vanilla) return true;
+                try
+                {
+                    return RemoteWards.Allow(point, playerId, excludeManaged: true) &&
+                        (!Player.m_localPlayer || Player.m_localPlayer.GetPlayerID() != playerId || WardAccess.LocalContainer(point));
+                }
+                catch (Exception error) { WardAccess.FailManaged(error); return false; }
+            }
             return !vanilla || (Player.m_localPlayer && Player.m_localPlayer.GetPlayerID() == playerId
                 ? PrivateArea.CheckAccess(point, 0f, flash: false) : RemoteWards.Allow(point, playerId));
         }
@@ -213,12 +228,12 @@ internal static class ChestCatalog
         private static readonly Func<PrivateArea, long, bool> Permitted = (Func<PrivateArea, long, bool>)
             AccessTools.Method(typeof(PrivateArea), "IsPermitted", new[] { typeof(long) }).CreateDelegate(typeof(Func<PrivateArea, long, bool>));
 
-        internal static bool Allow(Vector3 point, long playerId)
+        internal static bool Allow(Vector3 point, long playerId, bool excludeManaged = false)
         {
             bool insideWard = false;
             foreach (var ward in All)
             {
-                if (!ward || !Enabled(ward) || !Inside(ward, point, 0f)) continue;
+                if (!ward || !Enabled(ward) || !Inside(ward, point, 0f) || excludeManaged && WardAccess.ManagedArea(ward)) continue;
                 insideWard = true;
                 var piece = ward.GetComponent<Piece>();
                 if (piece && (CurrentCreator(piece) == playerId || Permitted(ward, playerId))) return true;
