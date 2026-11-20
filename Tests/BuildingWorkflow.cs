@@ -124,6 +124,9 @@ internal static class BuildingWorkflow
         int price = bill.Single(r => r.m_resItem && r.m_amount > 0).m_amount;
         Check(price > 0 && price < f.Required, "PoV building reduction did not apply");
         var stock = f.Add(f.Near.GetInventory(), price + 3, 0, 0);
+        int row = Array.FindIndex(bill, r => r?.m_resItem && r.m_amount > 0);
+        Check(API.TryGetBuildingRequirement(f.Player, f.Piece, row, out int available, out int needed, out bool affordable) &&
+            needed == price && available == price + 3 && affordable, "External building HUD did not quote the discounted placement bill");
         f.Click();
         Check(f.NativePlacements == 1 && f.Outputs.Count == 1 && stock.m_stack == 3 &&
             State(f.Outputs[0]).GetLong(ZDOVars.s_creator) == f.Player.GetPlayerID(),

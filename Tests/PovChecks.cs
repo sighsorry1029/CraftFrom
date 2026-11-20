@@ -196,6 +196,8 @@ internal static class PovChecks
                     Set("DoublePot", 1);
                     int prior = f.Bag.CountItems(wood.m_itemData.m_shared.m_name);
                     Check(PathOfValheiman.DoublePot(p, null), "DoublePot fixture did not unlock");
+                    Check(API.TryGetQueuedCraftOutput(p, recipe, out int queueOutput, out bool waiting) &&
+                        !waiting && queueOutput == 2 * recipe.m_amount, "Next queue step did not account for DoublePot's output size");
                     AccessTools.DeclaredMethod(typeof(PathOfValheiman), "Begin").Invoke(null, new object[] { gui, p });
                     Check(f.Bag.CountItems(wood.m_itemData.m_shared.m_name) == prior + 2 * recipe.m_amount &&
                         f.Left.CountItems(stone.m_itemData.m_shared.m_name) == 0, "DoublePot did not charge four chest ingredients for two outputs");

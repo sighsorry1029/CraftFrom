@@ -23,6 +23,7 @@ internal static class CraftExecution
     private static bool enterOriginal;
     private static bool paid;
     internal static bool InCraft => executing != null;
+    internal static bool AwaitingCraft => pending != null || InCraft;
     internal static CraftPlan Active => paid ? null : executing;
 
     internal static void Cancel()

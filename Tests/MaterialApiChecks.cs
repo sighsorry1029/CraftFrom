@@ -35,6 +35,7 @@ internal static class MaterialApiChecks
         var cases = new (string Name, Func<Fixture, IEnumerator> Test)[]
         {
             (nameof(SplitExactPrefabAndBagFilter), SplitExactPrefabAndBagFilter),
+            (nameof(QueuedCraftUsesChestAndStation), QueuedCraftUsesChestAndStation),
             (nameof(RepeatedRequirementAndLastStock), RepeatedRequirementAndLastStock),
             (nameof(UnreceiptedEffectRollsBack), UnreceiptedEffectRollsBack),
             (nameof(PartialUnitsRestoreOnlyFailedUnit), PartialUnitsRestoreOnlyFailedUnit),
@@ -121,6 +122,33 @@ internal static class MaterialApiChecks
         Check(result.Units == 2 && effects == 2 && !f.Bag.ContainsItem(hand) && !f.Left.ContainsItem(last) &&
             f.Right.ContainsItem(partial) && partial.m_stack == 1 && protectedHand.m_stack == 4 &&
             lookalike.m_stack == 7, "Exact split payment or protected stock changed");
+    }
+
+    private static IEnumerator QueuedCraftUsesChestAndStation(Fixture f)
+    {
+        var recipe = ScriptableObject.CreateInstance<Recipe>();
+        try
+        {
+            recipe.m_item = ObjectDB.instance.GetItemPrefab("Club").GetComponent<ItemDrop>();
+            recipe.m_amount = 3;
+            recipe.m_requireOnlyOneIngredient = true;
+            recipe.m_resources = new[] { new Piece.Requirement { m_amount = 2,
+                m_resItem = ObjectDB.instance.GetItemPrefab("Wood").GetComponent<ItemDrop>() } };
+            var stock = f.Add(f.Left, "Wood", 2);
+            ((HashSet<string>)AccessTools.DeclaredField(typeof(Player), "m_knownRecipes").GetValue(f.Player))
+                .Add(recipe.m_item.m_itemData.m_shared.m_name);
+            Check(API.TryGetQueuedCraftOutput(f.Player, recipe, out int output, out bool wait) && !wait && output == 3,
+                $"Chest-only queue output={output}, waiting={wait}, rows={RecipePlanner.Rows(f.Player, recipe, 1, 1, null)[0].Available}");
+            recipe.m_craftingStation = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<CraftingStation>();
+            Check(API.TryGetQueuedCraftOutput(f.Player, recipe, out output, out wait) && !wait && output == 0 &&
+                stock.m_stack == 2, "Queue bypassed the required station or consumed preview stock");
+            recipe.m_craftingStation = null;
+            f.Left.RemoveItem(stock);
+            Check(API.TryGetQueuedCraftOutput(f.Player, recipe, out output, out wait) && !wait && output == 0,
+                "Queue dereferenced or reported a missing final alternative");
+        }
+        finally { UnityEngine.Object.Destroy(recipe); }
+        yield break;
     }
 
     private static IEnumerator RepeatedRequirementAndLastStock(Fixture f)

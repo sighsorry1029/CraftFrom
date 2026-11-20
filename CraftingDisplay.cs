@@ -12,7 +12,7 @@ namespace CraftFrom;
 // the inventory crafting UI or when vanilla is completing our validated craft.
 internal static class CraftingDisplay
 {
-    private enum Panel { None, List, Selected }
+    private enum Panel { None, List, Selected, Queue }
     private static Panel panel;
     private static Recipe selectedRecipe;
     private static ItemDrop.ItemData selectedUpgrade;
@@ -82,11 +82,13 @@ internal static class CraftingDisplay
 
     internal static bool SharedPanel => OwnsRecipe(selectedRecipe);
     internal static bool OwnsRecipe(Recipe recipe) => PathOfValheiman.Active && recipe &&
+        (panel != Panel.Queue || selectedRecipe == recipe) &&
         (CraftExecution.Active?.Recipe == recipe || panel != Panel.None && Player.m_localPlayer && !Free(Player.m_localPlayer)) &&
         PathOfValheiman.NormalCraft(recipe, recipe == selectedRecipe ? Excluded : null);
 
     private static bool TryPlan(Player player, Recipe recipe, int quality, int multiplier, out CraftPlan plan)
     {
+        if (panel == Panel.Queue && (player != Player.m_localPlayer || recipe != selectedRecipe)) { plan = null; return false; }
         if (!PathOfValheiman.CanManage || !PathOfValheiman.NormalCraft(recipe,recipe == selectedRecipe ? Excluded : null)) { plan = null; return false; }
         plan = CraftExecution.Active;
         if (panel != Panel.List && plan != null && ReferenceEquals(plan.Player, player) &&
@@ -141,7 +143,8 @@ internal static class CraftingDisplay
             int craftMultiplier, ref int __result)
         {
             var player = Player.m_localPlayer;
-            if (!PathOfValheiman.CanManage || PathOfValheiman.Active && !OwnsRecipe(__instance) || !__instance.m_requireOnlyOneIngredient || !player ||
+            if (!PathOfValheiman.CanManage || panel == Panel.Queue && selectedRecipe != __instance ||
+                PathOfValheiman.Active && !OwnsRecipe(__instance) || !__instance.m_requireOnlyOneIngredient || !player ||
                 (panel == Panel.None && CraftExecution.Active == null)) return true;
             singleReqItem = player.GetFirstRequiredItem(player.GetInventory(), __instance, quality, out need, out int extra, craftMultiplier);
             if (singleReqItem == null)
@@ -157,11 +160,43 @@ internal static class CraftingDisplay
         }
     }
 
-    internal static RecipePlanner.RowAvailability[] DisplayRows(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality, ref int amount)
+    private static int EffectiveMultiplier(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality, int amount)
     {
         if (PathOfValheiman.DoublePot(player, upgrade) && amount > 0 && amount <= int.MaxValue / 2 &&
-            RecipePlanner.Preview(player, recipe, quality, amount * 2, upgrade) != null) amount *= 2;
+            RecipePlanner.Preview(player, recipe, quality, amount * 2, upgrade) != null) return amount * 2;
+        return amount;
+    }
+
+    internal static RecipePlanner.RowAvailability[] DisplayRows(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality, ref int amount)
+    {
+        amount = EffectiveMultiplier(player, recipe, upgrade, quality, amount);
         return RecipePlanner.Rows(player, recipe, quality, amount, upgrade);
+    }
+
+    internal static bool QueueOutput(Player player, Recipe recipe, out int output, out bool waiting)
+    {
+        output = 0;
+        waiting = false;
+        if (!MaterialOperations.Usable(player) || !recipe || !recipe.m_item || recipe.m_resources == null ||
+            !ZoneSystem.instance || Free(player) || !PathOfValheiman.CanManage || !PathOfValheiman.NormalCraft(recipe, null)) return false;
+        waiting = CraftExecution.AwaitingCraft;
+        if (waiting) return true;
+        var previous = (panel, selectedRecipe, selectedUpgrade);
+        try
+        {
+            panel = Panel.Queue;
+            selectedRecipe = recipe;
+            selectedUpgrade = null;
+            using (ChestAuthority.ReadOnlyQuery())
+            {
+                int count = EffectiveMultiplier(player, recipe, null, 1, 1);
+                // HaveRequirements preserves the game's station, DLC and other mods' vetoes.
+                if (player.HaveRequirements(recipe, false, 1, count))
+                    output = recipe.GetAmount(1, out _, out _, count);
+            }
+            return true;
+        }
+        finally { (panel, selectedRecipe, selectedUpgrade) = previous; }
     }
 
     [HarmonyPatch(typeof(InventoryGui), "SetupRequirementList")]
@@ -203,6 +238,11 @@ internal static class CraftingDisplay
 
 public static partial class API
 {
+    /// <summary>Quotes the next ordinary, quality-one queue step without reserving materials.
+    /// A handled zero output stops the queue. While awaitingPayment, leave the prior craft's request intact.</summary>
+    public static bool TryGetQueuedCraftOutput(Player player, Recipe recipe, out int outputAmount, out bool awaitingPayment) =>
+        CraftingDisplay.QueueOutput(player, recipe, out outputAmount, out awaitingPayment);
+
     /// <summary>Quotes one original resource index with the same selection, upgrade exclusion and multiplier as the crafting panel.</summary>
     public static bool TryGetRecipeRequirement(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality,
         int multiplier, int requirementIndex, out int available, out int needed, out bool unselectedAlternative)
