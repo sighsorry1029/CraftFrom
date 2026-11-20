@@ -180,6 +180,21 @@ internal static class BuildingDisplay
 
     internal static bool OwnsRow(Player p, Piece.Requirement row) => selected && BuildingExecution.Handles(p, selected) && Array.IndexOf(selected.m_resources,row) >= 0;
 
+    internal static bool TryQuote(Player player, Piece piece, int index, out int available, out int needed, out bool affordable)
+    {
+        available = needed = 0;
+        affordable = false;
+        if (!BuildingExecution.Handles(player, piece) || (uint)index >= piece.m_resources.Length) return false;
+        // PoV applies its discounted bill temporarily in SetupPieceInfo. An external
+        // HUD drawing outside that scope needs the same effective bill exactly once.
+        var bill = selected == piece ? piece.m_resources : PathOfValheiman.BuildCosts(player, piece);
+        if (bill == null || (uint)index >= bill.Length || bill[index]?.m_resItem == null) return false;
+        needed = bill[index].GetAmount(0);
+        available = BuildingPlanner.Count(player, bill[index], piece);
+        affordable = available >= BuildingPlanner.Required(piece, bill[index], bill);
+        return needed > 0;
+    }
+
     internal static bool UsesShared(Player player, Piece piece, Player.RequirementMode mode) =>
         mode == Player.RequirementMode.CanBuild && nativeOnlyDepth == 0 &&
         (hudDepth > 0 || query.Player == player && query.Piece == piece && query.Depth == requirementsDepth && query.Depth > 0) &&
@@ -236,4 +251,10 @@ internal static class BuildingDisplay
             catch (Exception error) { Failed(error); }
         }
     }
+}
+
+public static partial class API
+{
+    public static bool TryGetBuildingRequirement(Player player, Piece piece, int requirementIndex, out int available, out int needed, out bool affordable) =>
+        BuildingDisplay.TryQuote(player, piece, requirementIndex, out available, out needed, out affordable);
 }

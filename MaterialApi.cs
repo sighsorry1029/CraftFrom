@@ -10,6 +10,12 @@ public static partial class API
     /// <summary>Version of the material transaction semantics, independent of station APIs.</summary>
     public static int MaterialContractVersion => 1;
 
+    public static bool IsMaterialServiceAvailable(Player player) => MaterialOperations.Usable(player);
+
+    /// <summary>Counts eligible units of one exact prefab without the per-request limit of 256 operations.</summary>
+    public static int GetAvailableMaterialCount(Player player, string prefabName, Func<ItemDrop.ItemData, bool> inventoryFilter) =>
+        MaterialOperations.CountItems(player, prefabName, inventoryFilter);
+
     // Trust/quarantine query, not an access grant. Integrations still enforce
     // their own actor and destination rules before reading or changing ledgers.
     public static bool IsMaterialTargetBlocked(Container target) => ChestAuthority.RequiresProof(target);
@@ -200,7 +206,7 @@ internal static class MaterialOperations
     private static bool resetting;
     private static readonly Queue<Action> Notifications = new();
 
-    private static bool Usable(Player player) => !resetting && Plugin.PatchesReady && ZNet.instance &&
+    internal static bool Usable(Player player) => !resetting && Plugin.PatchesReady && ZNet.instance &&
         player && player == Player.m_localPlayer && !player.IsDead() && !player.IsTeleporting();
 
     private static KeyValuePair<string, int>[] Normalize(IEnumerable<KeyValuePair<string, int>> costs)
@@ -244,6 +250,24 @@ internal static class MaterialOperations
     private static IEnumerable<(Inventory inventory, Container chest)> Inventories(Player player, IEnumerable<Container> chests)
         => MaterialSources.Read(player, chests.ToArray(), player.transform.position, byDistance: false);
 
+    private static bool Allowed(Player player, Inventory inventory, Container chest, ItemDrop.ItemData item, Func<ItemDrop.ItemData, bool> filter) =>
+        MaterialSources.Allows(inventory, item) && (MaterialSources.IsWorld(inventory, chest)
+            ? player.IsKnownMaterial(item.m_shared.m_name) : filter == null || filter(item));
+
+    internal static int CountItems(Player player, string prefab, Func<ItemDrop.ItemData, bool> filter)
+    {
+        if (!Usable(player) || string.IsNullOrEmpty(prefab)) return 0;
+        using (ChestAuthority.ReadOnlyQuery())
+        {
+            long count = 0;
+            foreach (var source in Inventories(player, Sources(player)))
+                foreach (var item in source.inventory.GetAllItems())
+                    if (Eligible(item, prefab, false) && Allowed(player, source.inventory, source.chest, item, filter))
+                        count += item.m_stack;
+            return (int)Math.Min(int.MaxValue, count);
+        }
+    }
+
     private static Plan PlanFor(Player player, KeyValuePair<string, int>[] costs, IEnumerable<Container> chests,
         Func<ItemDrop.ItemData, bool> filter, bool partial)
     {
@@ -254,12 +278,11 @@ internal static class MaterialOperations
             int remaining = cost.Value;
             foreach (var source in inventories)
             {
-                var items = source.inventory.GetAllItems().Where(i => Eligible(i, cost.Key, partial) && MaterialSources.Allows(source.inventory, i))
+                var items = source.inventory.GetAllItems().Where(i => Eligible(i, cost.Key, partial))
                     .OrderBy(i => i.m_quality).ToArray();
                 foreach (var item in items)
                 {
-                    if (MaterialSources.IsWorld(source.inventory, source.chest) ?
-                        !player.IsKnownMaterial(item.m_shared.m_name) : filter != null && !filter(item)) continue;
+                    if (!Allowed(player, source.inventory, source.chest, item, filter)) continue;
                     int take = Math.Min(remaining, item.m_stack);
                     if (take <= 0) break;
                     result.Debits.Add(new Debit(source.inventory, source.chest, item, take));

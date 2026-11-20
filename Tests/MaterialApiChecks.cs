@@ -107,6 +107,8 @@ internal static class MaterialApiChecks
         var partial = f.Add(f.Right, "Wood", 3);
         var lookalike = f.Add(f.Left, "Stone", 7, sharedName: hand.m_shared.m_name);
         Func<ItemDrop.ItemData, bool> filter = item => !item.m_customData.ContainsKey("CFC.Tests.Marker");
+        Check(API.IsMaterialServiceAvailable(f.Player) && API.GetAvailableMaterialCount(f.Player, "Wood", filter) == 5,
+            "Single-prefab stock disagrees with the transaction's exact prefab and bag filter");
         Check(API.GetAvailableMaterialUnits(f.Player, new[] { "Wood" }, new[] { 2 }, 20, filter) == 2,
             "Preview ignored exact prefab or backpack filter");
         int effects = 0;

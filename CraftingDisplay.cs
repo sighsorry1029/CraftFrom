@@ -157,6 +157,13 @@ internal static class CraftingDisplay
         }
     }
 
+    internal static RecipePlanner.RowAvailability[] DisplayRows(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality, ref int amount)
+    {
+        if (PathOfValheiman.DoublePot(player, upgrade) && amount > 0 && amount <= int.MaxValue / 2 &&
+            RecipePlanner.Preview(player, recipe, quality, amount * 2, upgrade) != null) amount *= 2;
+        return RecipePlanner.Rows(player, recipe, quality, amount, upgrade);
+    }
+
     [HarmonyPatch(typeof(InventoryGui), "SetupRequirementList")]
     private static class RequirementRows
     {
@@ -171,9 +178,7 @@ internal static class CraftingDisplay
             var slots = __instance.m_recipeRequirementList;
             if (slots.Length == 0 || ___m_reqList.Count == 0) return;
             var resources = selectedRecipe.m_resources;
-            if (PathOfValheiman.DoublePot(player,Excluded) && amount > 0 && amount <= int.MaxValue/2 &&
-                RecipePlanner.Preview(player,selectedRecipe,quality,amount*2,Excluded) != null) amount *= 2;
-            var rows = RecipePlanner.Rows(player, selectedRecipe, quality, amount, Excluded);
+            var rows = DisplayRows(player, selectedRecipe, Excluded, quality, ref amount);
             // Use the filtered requirements vanilla just displayed, in the same paged
             // order. Matching occurrences also handles two slots using the same object.
             int pageStart = ___m_reqList.Count <= 4 ? 0 :
@@ -192,6 +197,30 @@ internal static class CraftingDisplay
                 if (row.UnselectedAlternative) label.color = Color.gray;
                 else label.color = row.Available < needed && Mathf.Sin(Time.time * 10f) > 0f ? Color.red : Color.white;
             }
+        }
+    }
+}
+
+public static partial class API
+{
+    /// <summary>Quotes one original resource index with the same selection, upgrade exclusion and multiplier as the crafting panel.</summary>
+    public static bool TryGetRecipeRequirement(Player player, Recipe recipe, ItemDrop.ItemData upgrade, int quality,
+        int multiplier, int requirementIndex, out int available, out int needed, out bool unselectedAlternative)
+    {
+        available = needed = 0;
+        unselectedAlternative = false;
+        if (!MaterialOperations.Usable(player) || !ZoneSystem.instance || !recipe || recipe.m_resources == null ||
+            quality < 1 || multiplier < 1 || (uint)requirementIndex >= recipe.m_resources.Length ||
+            recipe.m_resources[requirementIndex]?.m_resItem == null || player.NoCostCheat() ||
+            ZoneSystem.instance.GetGlobalKey(GlobalKeys.NoCraftCost) || !PathOfValheiman.CanManage ||
+            !PathOfValheiman.NormalCraft(recipe, upgrade)) return false;
+        using (ChestAuthority.ReadOnlyQuery())
+        {
+            var row = CraftingDisplay.DisplayRows(player, recipe, upgrade, quality, ref multiplier)[requirementIndex];
+            needed = (int)Math.Min(int.MaxValue, (long)recipe.m_resources[requirementIndex].GetAmount(quality) * multiplier);
+            available = row.Available;
+            unselectedAlternative = row.UnselectedAlternative;
+            return true;
         }
     }
 }

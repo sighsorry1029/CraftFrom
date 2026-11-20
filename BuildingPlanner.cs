@@ -158,9 +158,9 @@ internal static class BuildingPlanner
         }
     }
 
-    internal static long Required(Piece piece, Piece.Requirement requirement)
+    internal static long Required(Piece piece, Piece.Requirement requirement, Piece.Requirement[] effective = null)
     {
-        var costs = GetCosts(piece);
+        var costs = GetCosts(piece, effective);
         if (costs == null || !costs.Valid) return (long)int.MaxValue + 1;
         string name = Row(requirement).Name;
         return name != null && costs.Totals.TryGetValue(name, out int amount) ? amount : 0;
