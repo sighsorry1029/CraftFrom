@@ -220,7 +220,7 @@ internal static class StationHoverTime
         return true;
     }
 
-    private static bool IsKorean()
+    internal static bool IsKorean()
     {
         string language = Localization.instance?.GetSelectedLanguage();
         return string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase) || language == "한국어";

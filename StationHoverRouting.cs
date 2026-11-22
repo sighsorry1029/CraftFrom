@@ -1,15 +1,17 @@
 using System;
 using System.Reflection;
 using BepInEx.Bootstrap;
+using HarmonyLib;
 using UnityEngine;
 
 namespace CraftFrom;
 
 internal static class StationHoverRouting
 {
-    private const string FineDiningId = "sighsorry.FineDining";
+    internal const string FineDiningId = "sighsorry.FineDining";
     private static object provider;
     private static Func<Component, bool, int> ownership;
+    private static Func<bool> visibleInputs;
     private static bool fermenterOwnershipSupported;
     private static bool bound;
     private static bool failed;
@@ -48,6 +50,7 @@ internal static class StationHoverRouting
                     method == null || method.IsGenericMethod || method.ReturnType != typeof(int)) return false;
                 ownership = (Func<Component, bool, int>)method.CreateDelegate(typeof(Func<Component, bool, int>));
                 fermenterOwnershipSupported = FermenterContract(api, flags);
+                visibleInputs = BindVisibleInputs(api.Assembly);
             }
             if (ownership == null) return false;
             // Earlier FineDining builds render fermenter cards but report this
@@ -67,6 +70,28 @@ internal static class StationHoverRouting
         }
     }
 
+    // Ownership includes hidden/empty rows. Read the current renderer result so a
+    // progress-only row or a previous target cannot show an inventory instruction.
+    internal static bool FineDiningShowsInputs() => !failed && visibleInputs?.Invoke() == true;
+
+    private static Func<bool> BindVisibleInputs(Assembly assembly)
+    {
+        try
+        {
+            var type = assembly.GetType("FineDining.StationHintUi", false);
+            if (type == null) return null;
+            var instance = AccessTools.StaticFieldRefAccess<MonoBehaviour>(AccessTools.DeclaredField(type, "_instance"));
+            var frame = AccessTools.FieldRefAccess<int>(type, "_lastShowFrame");
+            var count = AccessTools.FieldRefAccess<int>(type, "_visibleInputCount");
+            return () =>
+            {
+                var ui = instance();
+                return ui && frame(ui) == Time.frameCount && count(ui) > 0;
+            };
+        }
+        catch { return null; } // Older renderers still own their icons.
+    }
+
     private static bool FermenterContract(Type api, BindingFlags flags)
     {
         try
@@ -82,6 +107,7 @@ internal static class StationHoverRouting
     {
         provider = null;
         ownership = null;
+        visibleInputs = null;
         fermenterOwnershipSupported = false;
         bound = false;
         failed = false;

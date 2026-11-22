@@ -31,6 +31,7 @@ internal sealed class Plugin : BaseUnityPlugin
     internal static ConfigEntry<bool> HoverStandaloneEnabled;
     internal static ConfigEntry<int> HoverRows;
     internal static ConfigEntry<float> HoverScale;
+    internal static ConfigEntry<bool> ShowInputOrderHint;
     internal static ManualLogSource Log;
     internal static bool PatchesReady;
     internal static bool HoverPatchesReady;
@@ -88,6 +89,8 @@ internal sealed class Plugin : BaseUnityPlugin
             ClientOption("Standalone icon rows, with five icons per row. Occupied cooking slots use the first rows. Zero hides the icons and keeps station tooltip timers.", 2, new AcceptableValueRange<int>(0, 4)));
         HoverScale = Config.Bind(client, "Scale", 1f,
             ClientOption("Scale of CraftFrom's standalone station icons.", 1, new AcceptableValueRange<float>(0.5f, 2f)));
+        ShowInputOrderHint = Config.Bind(client, "ShowInputOrderHint", true,
+            ClientOption("Show the inventory slot order above facility input icons when your inventory contains two or more eligible item types.", 0));
         patches = new Harmony(Id);
         try
         {

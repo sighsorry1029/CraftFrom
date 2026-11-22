@@ -203,6 +203,27 @@ internal static class ProductionPlanner
     internal static bool Matches(ItemDrop.ItemData item, ItemDrop input) => item?.m_dropPrefab && input &&
         item.m_dropPrefab.name == input.gameObject.name && item.m_shared.m_name == input.m_itemData.m_shared.m_name;
 
+    internal static bool HasInventoryChoice(Inventory hand, Component station, ItemDrop[] inputs, IReadOnlyList<ProductionDebit> plan)
+    {
+        if (inputs.Length < 2 || plan.Count == 0 || plan[0].Inventory != hand) return false;
+        var first = plan[0].Input;
+        // A turret's plan is already restricted to a single ammo type. Moving a different
+        // eligible stack to the first slot can still change the choice for an empty turret.
+        if (station is Turret turret)
+        {
+            foreach (var item in hand.GetAllItems())
+            {
+                if (!Eligible(item) || Matches(item, first) || !AutomaticAmmo(turret, item) || !MaterialSources.Allows(hand, item)) continue;
+                foreach (var input in inputs)
+                    if (Matches(item, input)) return true;
+            }
+            return false;
+        }
+        for (int i = 1; i < plan.Count && plan[i].Inventory == hand; ++i)
+            if (plan[i].Input != first) return true;
+        return false;
+    }
+
     private static void Take(Inventory inventory, Container chest, ItemDrop[] inputs, ItemDrop onlyInput,
         Dictionary<Inventory, List<ItemDrop.ItemData>> grids, HashSet<ItemDrop.ItemData> seen,
         List<ProductionDebit> result, ref int remaining, Func<ItemDrop.ItemData, bool> filter)

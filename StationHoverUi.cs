@@ -20,6 +20,10 @@ internal sealed class StationHoverUi : MonoBehaviour
     private const float CellHeight = 96f;
     private const float Spacing = 5f;
     private const float GroupGap = 12f;
+    private static readonly Color32 NextItemColor = new(255, 215, 90, 255);
+    private static readonly string OrderHintStyle = "<size=70%><color=#" + ColorUtility.ToHtmlStringRGB(NextItemColor) + ">";
+    private static readonly string KoreanOrderHint = OrderHintStyle + "인벤토리 왼쪽 위 칸부터 투입</color></size>";
+    private static readonly string EnglishOrderHint = OrderHintStyle + "Uses inventory slots from the top left</color></size>";
     private static StationHoverUi instance;
     private static float nextCreationAttempt;
     private static bool loggedFailure;
@@ -52,7 +56,7 @@ internal sealed class StationHoverUi : MonoBehaviour
         if (Enabled()) EnsureCreated(__instance);
     }
 
-    [HarmonyPatch(typeof(Hud), "UpdateCrosshair"), HarmonyPostfix]
+    [HarmonyPatch(typeof(Hud), "UpdateCrosshair"), HarmonyPostfix, HarmonyAfter(StationHoverRouting.FineDiningId)]
     private static void CrosshairUpdated(Hud __instance, Player player) => Refresh(__instance, player);
 
     // Text instructions are independent of icon ownership and row preferences.
@@ -102,19 +106,37 @@ internal sealed class StationHoverUi : MonoBehaviour
     {
         try
         {
-            if (!Enabled() || !CanShow(currentHud, player) ||
-                !TryResolve(player.GetHoverObject(), out var station, out bool fuel) ||
-                !StationHoverRouting.AllowStandalone(station, fuel))
+            bool standalone = Enabled();
+            bool orderHint = Plugin.ShowInputOrderHint?.Value == true;
+            if ((!standalone && !orderHint) || !CanShow(currentHud, player) ||
+                !TryResolve(player.GetHoverObject(), out var station, out bool fuel))
             {
                 Hide();
                 return;
             }
+            if (!StationHoverRouting.AllowStandalone(station, fuel))
+            {
+                Hide();
+                if (orderHint && StationHoverRouting.FineDiningShowsInputs())
+                    AppendInputOrder(currentHud.m_hoverName, API.GetStationHoverPreview(station, fuel, API.IsStationFillAllRequested()));
+                return;
+            }
+            if (!standalone) { Hide(); return; }
             var preview = API.GetStationHoverPreview(station, fuel, API.IsStationFillAllRequested());
             var progress = station is CookingStation cooking && preview.Status != "unsupported" && preview.Status != "unavailable"
                 ? StationHoverTime.CookingSlots(cooking) : null;
             Show(currentHud, preview, progress);
         }
         catch (Exception error) { Failed(error); }
+    }
+
+    private static void AppendInputOrder(TMP_Text hover, StationHoverPreview preview)
+    {
+        if (!hover || !preview.HasInventoryChoice || string.IsNullOrEmpty(hover.text)) return;
+        string line = StationHoverTime.IsKorean() ? KoreanOrderHint : EnglishOrderHint;
+        string text = hover.text;
+        if (!text.EndsWith(line, StringComparison.Ordinal))
+            hover.text = text.EndsWith("\n", StringComparison.Ordinal) ? text + line : text + "\n" + line;
     }
 
     internal static bool TryResolve(GameObject hovered, out Component station, out bool fuel)
@@ -202,6 +224,7 @@ internal sealed class StationHoverUi : MonoBehaviour
             instance.progressCount = slots;
             instance.lastFrame = Time.frameCount;
             if (!instance.root.activeSelf) instance.root.SetActive(true);
+            if (count > 0 && Plugin.ShowInputOrderHint.Value) AppendInputOrder(currentHud.m_hoverName, preview);
             instance.Layout();
             return true;
         }
@@ -452,7 +475,7 @@ internal sealed class StationHoverUi : MonoBehaviour
         internal void SetInput(ItemDrop input, int available, string language, bool isNext)
         {
             if (!ShowItem(input, language)) return;
-            name.color = isNext ? new Color32(255, 215, 90, 255) : Color.white;
+            name.color = isNext ? NextItemColor : Color.white;
             if (available == displayedAmount) return;
             detail.text = "×" + available.ToString("N0", CultureInfo.InvariantCulture);
             displayedAmount = available;
@@ -461,7 +484,7 @@ internal sealed class StationHoverUi : MonoBehaviour
         internal void SetProgress(CookingProgress slot, string language, bool collectNext)
         {
             if (!ShowItem(slot.Item, language)) return;
-            name.color = collectNext ? new Color32(255, 215, 90, 255) : Color.white;
+            name.color = collectNext ? NextItemColor : Color.white;
             if (detail.text != slot.Text) detail.text = slot.Text;
         }
 
