@@ -133,6 +133,9 @@ internal static class ChestCatalog
         return HasWardAccess(point, playerId, chest, chest.m_checkGuardStone);
     }
 
+    internal static bool CanUseSource(Container chest, Vector3 position, long playerId, float range) =>
+        MaterialPolicies.SourceAllowed(chest) && CanUse(chest, position, playerId, range);
+
     internal static bool CheckPrivacy(Container chest, ZDO state, long playerId)
     {
         if (state.GetLong(ZDOVars.s_creator, 0L) == 0L) return false;
@@ -252,7 +255,11 @@ internal static class ChestCatalog
         // membership first, then recover outside the scan using a stable snapshot.
         bool recovered = false;
         foreach (var candidate in PendingProofs.ToArray())
-            if (candidate.Local && ChestAuthority.CanQuery(candidate.Entry.Chest)) recovered = true;
+        {
+            var chest = candidate.Entry.Chest;
+            if (candidate.Local && CanUseSource(chest, player.transform.position, player.GetPlayerID(), Range) &&
+                ChestAuthority.CanQuery(chest)) recovered = true;
+        }
         return recovered ? FindNearby(player) : chests;
     }
 
@@ -305,7 +312,7 @@ internal static class ChestCatalog
             if (!Cells.TryGetValue(new Vector2Int(x, z), out var bucket)) continue;
             foreach (var entry in bucket)
             {
-                if (!MaterialPolicies.SourceAllowed(entry.Chest) || !CanUse(entry.Chest, position, playerId, range)) continue;
+                if (!CanUseSource(entry.Chest, position, playerId, range)) continue;
                 if (ChestAuthority.HasProofFor(entry.Id))
                 {
                     bool local = entry.View.GetZDO().IsOwner();

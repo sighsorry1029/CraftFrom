@@ -310,6 +310,16 @@ internal static partial class StationHoverChecks
                 CheckPreview(() => Check(API.GetAvailableMaterialUnits(f.Player, costs, new[] { 1 }, 10, null) == 0,
                     "Material preview exposed quarantined stock"));
 
+                // The container can become busy while the last preview is still cached.
+                var inUse = AccessTools.FieldRefAccess<Container, bool>("m_inUse");
+                inUse(f.Near) = true;
+                try
+                {
+                    Check(!ChestCatalog.Nearby(f.Player).Contains(f.Near) && loadCalls == 0 && !claim.PayloadVerified,
+                        "Cached proof recovery tried to reload a chest that is now in use");
+                }
+                finally { inUse(f.Near) = false; }
+
                 // A new action in the same frame must recheck the authoritative two items.
                 int committed = 0;
                 int duringLoad = -1;

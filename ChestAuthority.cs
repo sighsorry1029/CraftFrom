@@ -686,10 +686,9 @@ internal static class ChestAuthority
         if (Unverified.Count == 0 || IsReadOnlyQuery || !Player.m_localPlayer) return;
         var state = State(__instance);
         if (state == null || !state.IsOwner() || !HasProofFor(state.m_uid) ||
-            pending?.Claims.ContainsKey(state.m_uid) == true || executing?.Claims.ContainsKey(state.m_uid) == true ||
-            !MaterialPolicies.SourceAllowed(__instance)) return;
+            pending?.Claims.ContainsKey(state.m_uid) == true || executing?.Claims.ContainsKey(state.m_uid) == true) return;
         var player = Player.m_localPlayer;
-        if (!ChestCatalog.CanUse(__instance, player.transform.position, player.GetPlayerID(), ChestCatalog.Range)) return;
+        if (!ChestCatalog.CanUseSource(__instance, player.transform.position, player.GetPlayerID(), ChestCatalog.Range)) return;
         ReplicaTrusted(__instance, state);
     }
 
