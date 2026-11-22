@@ -53,7 +53,9 @@ internal static partial class StationHoverChecks
             string expected = Path.GetFullPath(Path.Combine(Paths.GameRootPath, "savedata"));
             Check(Path.GetFullPath(Utils.GetSaveDataPath(FileHelpers.FileSource.Local)).TrimEnd(Path.DirectorySeparatorChar) == expected,
                 "Client probe is not using its disposable save directory");
-            var profile = new PlayerProfile("cfc_hover_probe", FileHelpers.FileSource.Local);
+            // Start this disposable profile on the ground. Skipping an active intro
+            // respawns the player while the starting equipment's unlock notices are pending.
+            var profile = new PlayerProfile("cfc_hover_probe", FileHelpers.FileSource.Local) { m_firstSpawn = false };
             profile.SetName("CFC Hover Probe");
             profile.Save();
             Game.SetProfile("cfc_hover_probe", FileHelpers.FileSource.Local);
@@ -67,13 +69,10 @@ internal static partial class StationHoverChecks
             yield return null;
         if (!WorldReady() || !Player.m_localPlayer || !Hud.instance || !InventoryGui.instance)
         { log("CFC_HOVER_FAIL client world/HUD did not initialize"); yield break; }
-        // Use the game's complete intro-skip path; dropping the Valkyrie alone
-        // leaves the intro text viewer active and correctly suppresses hover UI.
-        Game.instance.SkipIntro();
-        while ((!Player.m_localPlayer || Game.instance.WaitingForRespawn() || Player.m_localPlayer.InCutscene()) &&
-            Time.realtimeSinceStartup < deadline) yield return null;
-        while (Hud.instance.m_loadingScreen.gameObject.activeInHierarchy && Hud.instance.m_loadingScreen.alpha > 0.01f &&
-            Time.realtimeSinceStartup < deadline) yield return null;
+        bool Loading() => !Player.m_localPlayer || Game.instance.WaitingForRespawn() || Player.m_localPlayer.InCutscene() ||
+            (Hud.instance.m_loadingScreen.gameObject.activeInHierarchy && Hud.instance.m_loadingScreen.alpha > 0.01f);
+        while (Loading() && Time.realtimeSinceStartup < deadline) yield return null;
+        if (Loading()) { log("CFC_HOVER_FAIL client spawn or loading screen did not finish"); yield break; }
         yield return new WaitForSecondsRealtime(1f);
         yield return Run(log, screenshots: true);
         try { ProductionOwnershipWorkflow.Exercise(log, rangeOnly: true); }
