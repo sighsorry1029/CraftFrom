@@ -499,6 +499,12 @@ internal static class BuildingExecution
         executing.PlacementEntered = true;
     }
 
+    internal static bool IsPieceInstantiation(CodeInstruction instruction) =>
+        instruction.operand is MethodInfo method && method.DeclaringType == typeof(UnityEngine.Object) &&
+        method.Name == nameof(UnityEngine.Object.Instantiate) && method.IsGenericMethod &&
+        method.GetGenericArguments().SequenceEqual(new[] { typeof(GameObject) }) &&
+        method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(GameObject), typeof(Vector3), typeof(Quaternion) });
+
     // Preserve Instantiate itself so other receipt adapters can compose with it.
     [HarmonyPatch(typeof(Player), nameof(Player.PlacePiece)), HarmonyTranspiler]
     [HarmonyBefore("sighsorry.Groundwork")]
@@ -508,10 +514,7 @@ internal static class BuildingExecution
         foreach (var instruction in instructions)
         {
             yield return instruction;
-            if (!(instruction.operand is MethodInfo method) || method.DeclaringType != typeof(UnityEngine.Object) ||
-                method.Name != nameof(UnityEngine.Object.Instantiate) || !method.IsGenericMethod ||
-                !method.GetGenericArguments().SequenceEqual(new[] { typeof(GameObject) }) ||
-                !method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(GameObject), typeof(Vector3), typeof(Quaternion) })) continue;
+            if (!IsPieceInstantiation(instruction)) continue;
             ++found;
             yield return new CodeInstruction(OpCodes.Ldarg_0);
             yield return new CodeInstruction(OpCodes.Ldarg_1);

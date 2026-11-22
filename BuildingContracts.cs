@@ -156,14 +156,11 @@ internal static class BuildingContracts
             throw new NotSupportedException("The active Infinity Hammer prefab callback is unavailable to CraftFrom's initialization cleanup adapter.");
         var receipt = Helper(typeof(BuildingExecution), "RecordCreation");
         Exactly(placement, receipt, 1);
-        var creations = placement.Select((instruction, index) => (instruction, index)).Where(pair =>
-            pair.instruction.operand is MethodInfo method && method.DeclaringType == typeof(UnityEngine.Object) &&
-            method.Name == nameof(UnityEngine.Object.Instantiate) && method.IsGenericMethod &&
-            method.GetGenericArguments().SequenceEqual(new[] { typeof(GameObject) }) &&
-            method.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(GameObject), typeof(Vector3), typeof(Quaternion) })).ToArray();
+        int creation = placement.FindIndex(BuildingExecution.IsPieceInstantiation);
         int recorded = placement.FindIndex(i => i.Calls(receipt));
         int creator = placement.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(Piece) && m.Name == nameof(Piece.SetCreator));
-        if (creations.Length != 1 || recorded <= creations[0].index || creator <= recorded)
+        if (creation < 0 || placement.FindIndex(creation + 1, BuildingExecution.IsPieceInstantiation) >= 0 ||
+            recorded <= creation || creator <= recorded)
             throw new NotSupportedException("The creation receipt no longer precedes native creator/effect callbacks.");
 
         var tryPlace = PatchProcessor.GetCurrentInstructions(TryPlace);
