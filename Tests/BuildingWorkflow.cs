@@ -93,14 +93,12 @@ internal static class BuildingWorkflow
         {
             Fixture fixture = null;
             Exception failure = null;
-            try { fixture = new Fixture(log); fixture.Initialize(); }
+            try { fixture = new Fixture(log); fixture.SpawnBuildStation(); }
             catch (Exception error) { failure = error; }
             if (failure == null)
             {
-                // CraftingStation registers its build radius in native Start,
-                // after Awake. Do not bypass that lifecycle with a fake range.
                 yield return null;
-                try { fixture.CheckStationReady(); test.Test(fixture); }
+                try { fixture.InitializePlayer(); test.Test(fixture); }
                 catch (Exception error) { failure = error; }
             }
             try { fixture?.Dispose(); } catch (Exception error) { failure ??= error; }
@@ -115,9 +113,9 @@ internal static class BuildingWorkflow
     internal static IEnumerator PovDiscountedPlacement(Action<string> log)
     {
         using var f = new Fixture(log);
-        f.Initialize();
+        f.SpawnBuildStation();
         yield return null;
-        f.CheckStationReady();
+        f.InitializePlayer();
         PovChecks.AddStat("ChestsBuilding", 1);
         PovChecks.AddStat("BuildCostReductionPct", 0.5f);
         var bill = PathOfValheiman.BuildCosts(f.Player, f.Piece);
@@ -1199,6 +1197,8 @@ internal static class BuildingWorkflow
 
     private sealed class Fixture : IDisposable
     {
+        private static readonly Vector3 PlayerSpawn = new(745f, 155f, 741f);
+        private CraftingStation buildStation;
         private readonly Action<string> log;
         private readonly Harmony patches = new("CFC.Tests.BuildingFixture");
         private readonly List<GameObject> spawned = new();
@@ -1232,10 +1232,25 @@ internal static class BuildingWorkflow
 
         internal Fixture(Action<string> log) => this.log = log;
 
-        internal void Initialize()
+        // Let the station register its radius in Start before creating a local player.
+        // A dedicated server has no client platform for the player's automatic input update.
+        internal void SpawnBuildStation()
         {
             ZNetScene.instance.enabled = false;
-            var point = new Vector3(745f, 155f, 741f);
+            ZNet.instance.SetReferencePosition(PlayerSpawn);
+            Piece = ZNetScene.instance.GetPrefab("woodwall").GetComponent<Piece>();
+            Check(Piece && Piece.m_resources.Count(r => r.m_resItem && r.m_amount > 0) == 1 && Required > 1,
+                "Original woodwall resource contract unavailable");
+            if (Piece.m_craftingStation)
+                buildStation = Spawn(ZNetScene.instance.GetPrefab(Piece.m_craftingStation.gameObject.name), PlayerSpawn + Vector3.back * 3f)
+                    .GetComponent<CraftingStation>();
+        }
+
+        internal void InitializePlayer()
+        {
+            var point = PlayerSpawn;
+            Check(!Piece.m_craftingStation || CraftingStation.HaveBuildStationInRange(Piece.m_craftingStation.m_name, point),
+                "The native workbench Start did not register the fixture build radius");
             Position = point + Vector3.forward * 2f;
             Player = Spawn(Game.instance.m_playerPrefab, point).GetComponent<Player>();
             Player.SetPlayerID(Game.instance.GetPlayerProfile().GetPlayerID(), "CFC native construction fixture");
@@ -1246,19 +1261,10 @@ internal static class BuildingWorkflow
             Player.GetComponent<Rigidbody>().isKinematic = true;
             AccessTools.DeclaredField(typeof(Character), "m_swimTimer").SetValue(Player, 1f);
             Bag.RemoveAll();
-            ZNet.instance.SetReferencePosition(point);
             if (MessageHud.instance) MessageHud.instance.enabled = false;
             Near = Chest(point + Vector3.right);
             Far = Chest(point + Vector3.left * 8f);
-            Piece = ZNetScene.instance.GetPrefab("woodwall").GetComponent<Piece>();
-            Check(Piece && Piece.m_resources.Count(r => r.m_resItem && r.m_amount > 0) == 1 && Required > 1,
-                "Original woodwall resource contract unavailable");
-            if (Piece.m_craftingStation)
-            {
-                var station = Spawn(ZNetScene.instance.GetPrefab(Piece.m_craftingStation.gameObject.name), point + Vector3.back * 3f)
-                    .GetComponent<CraftingStation>();
-                Player.AddKnownStation(station);
-            }
+            if (buildStation) Player.AddKnownStation(buildStation);
             ((HashSet<string>)Known.GetValue(Player)).Add(Input.m_itemData.m_shared.m_name);
             ((HashSet<string>)Recipes.GetValue(Player)).Add(Piece.m_name);
             patches.Patch(UpdateGhost, prefix: new HarmonyMethod(typeof(BuildingWorkflow), nameof(FixedGhost)));
@@ -1376,10 +1382,6 @@ internal static class BuildingWorkflow
             Pressed.SetValue(Player, Time.time);
             Update(true);
         }
-
-        internal void CheckStationReady() => Check(!Piece.m_craftingStation ||
-            CraftingStation.HaveBuildStationInRange(Piece.m_craftingStation.m_name, Player.transform.position),
-            "The native workbench Start did not register the fixture build radius");
 
         internal void Update(bool takeInput)
         {
