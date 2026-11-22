@@ -689,7 +689,7 @@ internal static partial class StationHoverChecks
         AssertReadOnly(f, station, () =>
         {
             var preview = API.GetStationHoverPreview(station, false, true);
-            Check(preview.Status == "ready" && preview.HasInventoryChoice && preview.Items.SequenceEqual(new[] { b }) && preview.Available.Single() == 9 &&
+            Check(preview.Status == "ready" && preview.Items.SequenceEqual(new[] { b }) && preview.Available.Single() == 9 &&
                 preview.Backpack.Single() == 2 && preview.Planned.Single() == 8 && preview.NextIndex == 0,
                 "Empty turret bulk preview mixed ammo types or ignored the first bag slot");
             NoNext(API.GetStationHoverPreview(station, true, false), "unsupported");
@@ -700,7 +700,7 @@ internal static partial class StationHoverChecks
         });
         State(station).Set(ZDOVars.s_ammo, 2); State(station).Set(ZDOVars.s_ammoType, a.name);
         var loaded = API.GetStationHoverPreview(station, false, true);
-        Check(!loaded.HasInventoryChoice && loaded.Items.SequenceEqual(new[] { a }) && loaded.Available.Single() == 8 && loaded.Planned.Single() == 6,
+        Check(loaded.Items.SequenceEqual(new[] { a }) && loaded.Available.Single() == 8 && loaded.Planned.Single() == 6,
             "Loaded turret offered the incompatible earlier bag ammo type");
         station.m_defaultAmmo = b; StationHoverQueries.Reset();
         var configured = API.GetStationHoverPreview(station, false, true);
@@ -751,9 +751,6 @@ internal static partial class StationHoverChecks
                 $"Expected hint={expected} exactly once when shown. Hover: {text}");
             if (expected)
             {
-                Check(offset > text.IndexOf(FillHintLine(), StringComparison.Ordinal) && text.Contains(FillHintLine()) &&
-                    (fineDining ? !StationHoverUi.Visible && StationHoverRouting.FineDiningShowsInputs() : StationHoverUi.VisibleInputCount == 2),
-                    "Order hint lost the native action or appeared without the active renderer's input icons");
                 var label = Hud.instance.m_hoverName;
                 label.ForceMeshUpdate();
                 var letters = label.textInfo.characterInfo.Take(label.textInfo.characterCount)
@@ -763,25 +760,20 @@ internal static partial class StationHoverChecks
             }
         }
 
+        AssertHint(true); // Even an empty facility and empty inventories explain input order.
         f.Add(f.Near.GetInventory(), foods[0], 3, 0, 0);
         f.Add(f.Near.GetInventory(), foods[1], 3, 1, 0);
-        AssertHint(false);
+        AssertHint(true);
+        string text = Hud.instance.m_hoverName.text;
+        Check(text.Contains(FillHintLine()) && text.IndexOf(FillHintLine(), StringComparison.Ordinal) < text.IndexOf(hint, StringComparison.Ordinal),
+            "Chest-only order hint did not follow the fill shortcut");
+        if (screenshots) Capture(Hud.instance.m_hoverName.GetComponentInParent<Canvas>(), "input-order.png");
         f.Add(f.Bag, foods[0], 2, 3, 1);
-        f.Add(f.Bag, foods[0], 1, 2, 1);
-        var hammer = ObjectDB.instance.GetItemPrefab("Hammer").GetComponent<ItemDrop>();
-        f.Add(f.Bag, hammer, 1, 4, 1);
-        var carrier = f.Bag.GetAllItems().Single(i => i.m_dropPrefab == hammer.gameObject);
-        var contents = new Inventory("order hint carrier", null, 1, 1);
-        f.Add(contents, foods[1], 1, 0, 0);
-        using var registration = API.RegisterCarriedMaterialSource("CFC.Tests.InputOrder", _ => carrier, (_, __) => contents,
-            (_, __, inventory) => inventory == contents, (_, __, ___) => { });
-        AssertHint(false);
-
+        AssertHint(true);
         f.Add(f.Bag, foods[1], 2, 0, 0);
         AssertHint(true);
         var preview = API.GetStationHoverPreview(station, false, false);
         Check(preview.Items[preview.NextIndex] == foods[1], "Top-left food was not the next input");
-        if (screenshots) Capture(Hud.instance.m_hoverName.GetComponentInParent<Canvas>(), "input-order.png");
         Plugin.ShowInputOrderHint.Value = false;
         AssertHint(false);
         Plugin.ShowInputOrderHint.Value = true;
@@ -794,14 +786,20 @@ internal static partial class StationHoverChecks
         try
         {
             rows.Value = 0;
-            AssertHint(false);
+            AssertHint(true);
             rows.Value = 1;
             State(station).Set("slot0", foods[0].name);
-            AssertHint(false); // The cooking progress row occupies the only row.
+            AssertHint(true); // The cooking progress row occupies the only row.
         }
         finally { rows.Value = saved; }
         State(station).Set("slot0", station.m_conversion.First(c => c.m_from == foods[0]).m_to.name);
-        AssertHint(false);
+        AssertHint(true); // Collection still takes precedence over insertion.
+        Plugin.HoverStandaloneEnabled.Value = false;
+        Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
+        AssertHint(true);
+        Hovering(f.Player) = f.Near.gameObject;
+        AccessTools.DeclaredMethod(typeof(Hud), "UpdateCrosshair").Invoke(Hud.instance, new object[] { f.Player, 0f });
+        Check(!Hud.instance.m_hoverName.text.Contains(hint), "Input hint remained after looking at a chest");
     }
 
     private static void SetShelter(Fermenter station, bool roof, bool exposed)

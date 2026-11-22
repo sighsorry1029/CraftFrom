@@ -90,7 +90,7 @@ internal sealed class Plugin : BaseUnityPlugin
         HoverScale = Config.Bind(client, "Scale", 1f,
             ClientOption("Scale of CraftFrom's standalone station icons.", 1, new AcceptableValueRange<float>(0.5f, 2f)));
         ShowInputOrderHint = Config.Bind(client, "ShowInputOrderHint", true,
-            ClientOption("Show the inventory slot order above facility input icons when your inventory contains two or more eligible item types.", 0));
+            ClientOption("Show the inventory slot order when pointing at a facility input, even with an empty inventory or hidden input icons.", 0));
         patches = new Harmony(Id);
         try
         {

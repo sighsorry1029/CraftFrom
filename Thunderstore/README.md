@@ -42,7 +42,7 @@ Point at a facility's ingredient, fuel or ammunition input to see what it can ac
 
 Cooking stations show occupied slots first, with cooking or burning times. Input icons use the remaining rows. Smelter and windmill input hovers show the time until the next product. Fermenters show the remaining batch time. With ValheimCuisine installed, the Freydis collector shows its stored quantity and time until the next collection. `StandaloneEnabled` in `2 - Client` controls CraftFrom's display. `Rows` sets the number of five-icon rows (default two). Set it to zero to hide icons and keep text timers. `Scale` sets the icon size.
 
-When your main inventory holds two or more usable input types, a short note above the input icons explains that the facility uses items from the top left of your inventory first. Turn off `ShowInputOrderHint` in `2 - Client` to hide the note.
+A gold note on each supported facility input explains that it takes items from the top left of your inventory first. The note also appears when all your materials are in chests or the input icons are hidden. Turn off `ShowInputOrderHint` in `2 - Client` to hide it.
 
 With FineDining installed, FineDining shows its station timers and combines cooking progress with CraftFrom's input counts using its own row and scale settings. CraftFrom displays smelter fuel, fireplace fuel, shield generator fuel and turret ammunition. Use the updated FineDining build for the compact counts and for hiding ingredients while a facility cannot accept them.
 

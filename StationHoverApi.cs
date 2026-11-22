@@ -17,10 +17,9 @@ public sealed class StationHoverPreview
     public int NextIndex { get; }
     public bool FillAll { get; }
     internal int CompletedSlots { get; }
-    internal bool HasInventoryChoice { get; }
 
     internal StationHoverPreview(string status, ItemDrop[] items, int[] available, int[] planned,
-        int[] backpack, int nextIndex, bool fillAll, int completedSlots = 0, bool hasInventoryChoice = false)
+        int[] backpack, int nextIndex, bool fillAll, int completedSlots = 0)
     {
         Status = status;
         Items = Array.AsReadOnly(items);
@@ -30,7 +29,6 @@ public sealed class StationHoverPreview
         NextIndex = nextIndex;
         FillAll = fillAll;
         CompletedSlots = completedSlots;
-        HasInventoryChoice = hasInventoryChoice;
     }
 }
 
@@ -116,8 +114,7 @@ internal static class StationHoverQueries
             status ??= Status(station, fuel, busy, completedSlots);
             int limit = status == "ready" ? ProductionPlanner.Limit(station, fuel, fillAll || PovStations.BatchCook(station,fuel)) : 0;
 
-            bool choice = limit > 0 && ProductionPlanner.HasInventoryChoice(player.GetInventory(), station, inputs, plan);
-            cached = Summarize(plan, status, limit, fillAll, completedSlots, choice);
+            cached = Summarize(plan, status, limit, fillAll, completedSlots);
             cachedPlayer = player;
             cachedStation = station;
             cachedInventory = player.GetInventory();
@@ -162,7 +159,7 @@ internal static class StationHoverQueries
     // the display is B,A while planned totals and the first paid input remain
     // derived from the unchanged, ordered debit sequence.
     internal static StationHoverPreview Summarize(IReadOnlyList<ProductionDebit> plan, string status, int limit, bool fillAll,
-        int completedSlots = 0, bool hasInventoryChoice = false)
+        int completedSlots = 0)
     {
         var items = new List<ItemDrop>();
         var byItem = new Dictionary<ItemDrop, int>();
@@ -183,7 +180,7 @@ internal static class StationHoverQueries
             planned[index] = AddClamped(planned[index], take);
             limit -= take;
         }
-        return new StationHoverPreview(status, items.ToArray(), available, planned, backpack, next, fillAll, completedSlots, hasInventoryChoice);
+        return new StationHoverPreview(status, items.ToArray(), available, planned, backpack, next, fillAll, completedSlots);
     }
 
     private static int AddClamped(int left, int right) => (int)Math.Min(int.MaxValue, (long)left + right);

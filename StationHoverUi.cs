@@ -114,14 +114,13 @@ internal sealed class StationHoverUi : MonoBehaviour
                 Hide();
                 return;
             }
-            if (!StationHoverRouting.AllowStandalone(station, fuel))
+            if (orderHint && ProductionPlanner.Supports(station, fuel) && ProductionExecution.Available(station))
+                AppendInputOrder(currentHud.m_hoverName);
+            if (!standalone || !StationHoverRouting.AllowStandalone(station, fuel))
             {
                 Hide();
-                if (orderHint && StationHoverRouting.FineDiningShowsInputs())
-                    AppendInputOrder(currentHud.m_hoverName, API.GetStationHoverPreview(station, fuel, API.IsStationFillAllRequested()));
                 return;
             }
-            if (!standalone) { Hide(); return; }
             var preview = API.GetStationHoverPreview(station, fuel, API.IsStationFillAllRequested());
             var progress = station is CookingStation cooking && preview.Status != "unsupported" && preview.Status != "unavailable"
                 ? StationHoverTime.CookingSlots(cooking) : null;
@@ -130,9 +129,9 @@ internal sealed class StationHoverUi : MonoBehaviour
         catch (Exception error) { Failed(error); }
     }
 
-    private static void AppendInputOrder(TMP_Text hover, StationHoverPreview preview)
+    private static void AppendInputOrder(TMP_Text hover)
     {
-        if (!hover || !preview.HasInventoryChoice || string.IsNullOrEmpty(hover.text)) return;
+        if (!hover || string.IsNullOrEmpty(hover.text)) return;
         string line = StationHoverTime.IsKorean() ? KoreanOrderHint : EnglishOrderHint;
         string text = hover.text;
         if (!text.EndsWith(line, StringComparison.Ordinal))
@@ -224,7 +223,6 @@ internal sealed class StationHoverUi : MonoBehaviour
             instance.progressCount = slots;
             instance.lastFrame = Time.frameCount;
             if (!instance.root.activeSelf) instance.root.SetActive(true);
-            if (count > 0 && Plugin.ShowInputOrderHint.Value) AppendInputOrder(currentHud.m_hoverName, preview);
             instance.Layout();
             return true;
         }
