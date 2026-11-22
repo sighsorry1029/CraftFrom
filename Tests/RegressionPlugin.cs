@@ -45,19 +45,14 @@ public sealed class RegressionPlugin : BaseUnityPlugin
         }
         if (Environment.GetCommandLineArgs().Contains("-cfc-pov-only"))
         {
-            try
-            {
-                PovChecks.Run(message => Logger.LogInfo(message));
-                ProductionOwnershipWorkflow.Exercise(message => Logger.LogInfo(message), true);
-            }
-            catch (Exception e) { Logger.LogError("CFC_POV_FAIL " + e); yield break; }
-            var build = BuildingWorkflow.PovDiscountedPlacement(message => Logger.LogInfo(message));
-            for (;;)
-            {
-                try { if (!build.MoveNext()) break; }
-                catch (Exception e) { Logger.LogError("CFC_POV_FAIL " + e); yield break; }
-                yield return build.Current;
-            }
+            var suite = PovChecks.RunSuite(message => Logger.LogInfo(message));
+            using (suite as IDisposable)
+                for (;;)
+                {
+                    try { if (!suite.MoveNext()) break; }
+                    catch (Exception e) { Logger.LogError("CFC_POV_FAIL " + e); yield break; }
+                    yield return suite.Current;
+                }
             Logger.LogInfo("CFC_POV_PASS");
             yield break;
         }

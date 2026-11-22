@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -22,7 +23,43 @@ internal static class PovChecks
         add.Invoke(stats, new[] { Enum.Parse(stat, name), (object)amount });
     }
 
-    internal static void Run(Action<string> log)
+    internal static IEnumerator RunSuite(Action<string> log)
+    {
+        // A dedicated server has no local player to receive the unlock summary once
+        // the fixtures release their player. Keep pre-existing notifications intact.
+        var hud = ZNet.instance.IsDedicated() && !Player.m_localPlayer ? MessageHud.instance : null;
+        var queue = hud ? AccessTools.DeclaredField(typeof(MessageHud), "m_unlockMsgQueue") : null;
+        var count = hud ? AccessTools.DeclaredField(typeof(MessageHud), "m_unlockMsgCount") : null;
+        if (hud && (queue == null || count == null)) throw new MissingFieldException("MessageHud unlock queue or count");
+        var previousQueue = queue?.GetValue(hud);
+        var previousCount = count?.GetValue(hud);
+        bool previousEnabled = hud && hud.enabled;
+        try
+        {
+            if (hud)
+            {
+                queue.SetValue(hud, Activator.CreateInstance(queue.FieldType));
+                hud.ClearUnlockQueue();
+                hud.enabled = false;
+            }
+            Run(log);
+            ProductionOwnershipWorkflow.Exercise(log, true);
+            var placement = BuildingWorkflow.PovDiscountedPlacement(log);
+            using (placement as IDisposable)
+                while (placement.MoveNext()) yield return placement.Current;
+        }
+        finally
+        {
+            if (hud)
+            {
+                queue.SetValue(hud, previousQueue);
+                count.SetValue(hud, previousCount);
+                hud.enabled = previousEnabled;
+            }
+        }
+    }
+
+    private static void Run(Action<string> log)
     {
         Check(PathOfValheiman.Active && PovStations.FeedInstalled, "PoV contracts did not activate");
         using var f = new MaterialApiChecks.Fixture(log);
