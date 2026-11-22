@@ -678,6 +678,21 @@ internal static class ChestAuthority
         return state != null && state.IsOwner() && Unverified.ContainsKey(state.m_uid) && !ReplicaTrusted(target, state);
     }
 
+    // A display may be the only consumer of a chest after a cancelled handoff.
+    // Let the chest's normal inventory poll settle its proof without resuming the craft.
+    [HarmonyPatch(typeof(Container), "CheckForChanges"), HarmonyPostfix]
+    private static void RecoverDetachedChest(Container __instance)
+    {
+        if (Unverified.Count == 0 || IsReadOnlyQuery || !Player.m_localPlayer) return;
+        var state = State(__instance);
+        if (state == null || !state.IsOwner() || !HasProofFor(state.m_uid) ||
+            pending?.Claims.ContainsKey(state.m_uid) == true || executing?.Claims.ContainsKey(state.m_uid) == true ||
+            !MaterialPolicies.SourceAllowed(__instance)) return;
+        var player = Player.m_localPlayer;
+        if (!ChestCatalog.CanUse(__instance, player.transform.position, player.GetPlayerID(), ChestCatalog.Range)) return;
+        ReplicaTrusted(__instance, state);
+    }
+
     internal static bool AcceptDestinationHandoff(string provider, ZDO state, ZNetPeer previousOwner,
         ushort previousGeneration, byte[] payload)
     {

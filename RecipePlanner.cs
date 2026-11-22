@@ -138,6 +138,7 @@ internal static class RecipePlanner
 
     private static Supply DisplaySupply(Player player, ItemDrop.ItemData excluded, bool world)
     {
+        using var query = ChestAuthority.ReadOnlyQuery();
         var chests = ChestCatalog.Nearby(player, player.GetCurrentCraftingStation());
         if (display == null || !ReferenceEquals(displayPlayer, player) || !ReferenceEquals(displayExcluded, excluded) ||
             displayRevision != ChestCatalog.Revision || displayOrderingRevision != ChestCatalog.OrderingRevision ||

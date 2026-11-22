@@ -50,7 +50,7 @@ internal static class CraftingDisplay
             bool listing = __originalMethod.Name == "UpdateRecipeList";
             panel = listing ? Panel.List : Panel.Selected;
             if (__originalMethod.Name == "OnCraftPressed" || !Player.m_localPlayer) return;
-            ChestCatalog.Nearby(Player.m_localPlayer);
+            using (ChestAuthority.ReadOnlyQuery()) ChestCatalog.Nearby(Player.m_localPlayer);
             if (listing) listedRevision = ChestCatalog.Revision;
             else if (listedRevision != ChestCatalog.Revision && Time.unscaledTime >= nextRefresh)
             {

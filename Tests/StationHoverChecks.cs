@@ -94,6 +94,7 @@ internal static partial class StationHoverChecks
             (nameof(CountsAndCapacity), CountsAndCapacity),
             (nameof(BlockedStatesHaveNoNext), BlockedStatesHaveNoNext),
             (nameof(ReadOnlyAndUnverifiedReplica), ReadOnlyAndUnverifiedReplica),
+            (nameof(CraftingPanelProofAndPayment), CraftingPanelProofAndPayment),
             (nameof(FireplaceFuelPreviewIsReadOnly), FireplaceFuelPreviewIsReadOnly),
             (nameof(FermenterStatePreviewIsReadOnly), FermenterStatePreviewIsReadOnly),
             (nameof(ShieldFuelSwitchPreviewIsReadOnly), ShieldFuelSwitchPreviewIsReadOnly),
@@ -289,14 +290,8 @@ internal static partial class StationHoverChecks
             // Detached completed grant plus stale managed inventory: outside a
             // read-only scope ReplicaTrusted can force Load here. Hover must not.
             var state = State(f.Near);
-            if (state.OwnerRevision == 0) state.OwnerRevision = 1;
-            var claim = new ChestAuthority.Claim { Target = f.Near, Remote = true, Granted = true,
-                Owner = ZNet.GetUID() + 101, Generation = (ushort)(state.OwnerRevision - 1),
-                DataRevision = state.DataRevision, ExpectedPayload = PayloadDigest.Of(state) };
-            var attempt = new ChestAuthority.Attempt(); attempt.Claims.Add(state.m_uid, claim);
-            var unverified = (Dictionary<ZDOID, List<ChestAuthority.Attempt>>)Unverified.GetValue(null);
-            Check(!unverified.ContainsKey(state.m_uid), "Hover fixture unexpectedly already has pending proof");
-            unverified.Add(state.m_uid, new List<ChestAuthority.Attempt> { attempt });
+            var claim = HoldDetachedProof(f.Near);
+            var unverified = Proofs;
             try
             {
                 f.Near.GetInventory().GetAllItems().Single().m_stack = 9;
@@ -344,6 +339,78 @@ internal static partial class StationHoverChecks
     }
 
     private static void ObserveRpc() { if (observing) ++rpcCalls; }
+    private static Dictionary<ZDOID, List<ChestAuthority.Attempt>> Proofs =>
+        (Dictionary<ZDOID, List<ChestAuthority.Attempt>>)Unverified.GetValue(null);
+
+    private static ChestAuthority.Claim HoldDetachedProof(Container chest)
+    {
+        var state = State(chest);
+        if (state.OwnerRevision == 0) state.OwnerRevision = 1;
+        var claim = new ChestAuthority.Claim { Target = chest, Remote = true, Granted = true,
+            Owner = ZNet.GetUID() + 101, Generation = (ushort)(state.OwnerRevision - 1),
+            DataRevision = state.DataRevision, ExpectedPayload = PayloadDigest.Of(state) };
+        var attempt = new ChestAuthority.Attempt();
+        attempt.Claims.Add(state.m_uid, claim);
+        Proofs.Add(state.m_uid, new List<ChestAuthority.Attempt> { attempt });
+        ChestCatalog.Invalidate();
+        return claim;
+    }
+
+    private static void CraftingPanelProofAndPayment(Fixture f)
+    {
+        var gui = InventoryGui.instance;
+        var hiddenFrames = AccessTools.DeclaredField(typeof(InventoryGui), "m_hiddenFrames");
+        var previousHiddenFrames = hiddenFrames.GetValue(gui);
+        var recipe = ScriptableObject.CreateInstance<Recipe>();
+        recipe.m_item = ObjectDB.instance.GetItemPrefab("Club").GetComponent<ItemDrop>();
+        var wood = ObjectDB.instance.GetItemPrefab("Wood").GetComponent<ItemDrop>();
+        const int needed = 2;
+        recipe.m_amount = 1;
+        recipe.m_resources = new[] { new Piece.Requirement { m_resItem = wood, m_amount = needed } };
+        f.Add(f.Near.GetInventory(), wood, needed + 1, 0, 0);
+        var list = AccessTools.DeclaredMethod(typeof(InventoryGui), "UpdateRecipeList");
+        var select = AccessTools.DeclaredMethod(typeof(InventoryGui), "SetRecipe");
+        var update = AccessTools.DeclaredMethod(typeof(InventoryGui), "UpdateRecipe");
+        var poll = AccessTools.DeclaredMethod(typeof(Container), "CheckForChanges");
+        var recipes = new List<Recipe> { recipe };
+        void Display()
+        {
+            list.Invoke(gui, new object[] { recipes });
+            select.Invoke(gui, new object[] { 0, false });
+            update.Invoke(gui, new object[] { f.Player, 0f });
+        }
+        try
+        {
+            gui.Show(null);
+            var claim = HoldDetachedProof(f.Near);
+            f.Near.GetInventory().GetAllItems().Single().m_stack = needed + 9;
+            Check(RecipePlanner.Preview(f.Player, recipe, 1, 1, null) == null &&
+                RecipePlanner.Rows(f.Player, recipe, 1, 1, null)[0].Available == 0, "Recipe quote exposed pending stock");
+            Display();
+            var amount = gui.m_recipeRequirementList[0].transform.Find("res_amount").GetComponent<TMP_Text>();
+            Check(!claim.PayloadVerified && !gui.m_craftButton.interactable && amount.text == $"0/{needed}",
+                "Crafting panel resolved an ownership proof or showed quarantined stock");
+
+            poll.Invoke(f.Near, null);
+            Display();
+            Check(claim.PayloadVerified && gui.m_craftButton.interactable && amount.text == $"{needed + 1}/{needed}",
+                "Crafting panel did not recover after the chest's normal inventory update");
+            gui.m_craftButton.onClick.Invoke();
+            var lateClaim = HoldDetachedProof(f.Near);
+            update.Invoke(gui, new object[] { f.Player, 100f });
+            Check(lateClaim.PayloadVerified && f.Near.GetInventory().GetAllItems().Single().m_stack == 1 &&
+                f.Bag.CountItems(recipe.m_item.m_itemData.m_shared.m_name) == 1,
+                "Recipe timer did not complete exactly one paid craft after a late handoff");
+        }
+        finally
+        {
+            Proofs.Remove(State(f.Near).m_uid);
+            gui.Hide();
+            hiddenFrames.SetValue(gui, previousHiddenFrames);
+            UnityEngine.Object.Destroy(recipe);
+        }
+    }
+
     private static void ObserveLoad() { if (observing) ++loadCalls; }
     private static byte[] Save(Inventory inventory) { var package = new ZPackage(); inventory.Save(package); return package.GetArray(); }
     private static void NoNext(StationHoverPreview value, string status) => Check(value != null && value.Status == status &&
