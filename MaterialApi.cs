@@ -317,6 +317,7 @@ internal static class MaterialOperations
     internal static int Count(Player player, string[] prefabs, int[] amounts, int max, Func<ItemDrop.ItemData, bool> filter)
     {
         if (!Usable(player)) return 0;
+        using var query = ChestAuthority.ReadOnlyQuery();
         try { return Affordable(player, Requirements(prefabs, amounts), Sources(player), max, filter); }
         catch (Exception error)
         {

@@ -39,6 +39,8 @@ internal static class ChestAuthority
     private static Attempt executing;
     internal static bool IsBusy => pending is { Feeding: false } || executing != null;
     internal static bool HasAttempt => pending != null || executing != null;
+    internal static bool HasProofFor(ZDOID id) => Unverified.ContainsKey(id);
+    internal static bool IsReadOnlyQuery => readOnlyQueries > 0;
 
     internal enum Replication { Waiting, ChangedOwner, DifferentData, Ready }
 
@@ -358,7 +360,10 @@ internal static class ChestAuthority
         {
             if (!pair.Value.Remote) continue;
             if (!Unverified.TryGetValue(pair.Key, out var proofs))
+            {
                 Unverified.Add(pair.Key, proofs = new List<Attempt>());
+                if (pair.Value.Target is Container) ChestCatalog.Invalidate();
+            }
             proofs.Add(attempt);
         }
         double expiry = ZNet.instance.GetTimeSeconds() + Timeout;
@@ -771,6 +776,7 @@ internal static class ChestAuthority
                     claim.PayloadVerified = true;
                 }
                 Unverified.Remove(state.m_uid);
+                if (target is Container) ChestCatalog.Invalidate();
                 return true;
             }
         }

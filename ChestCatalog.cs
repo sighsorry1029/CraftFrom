@@ -16,6 +16,7 @@ internal static class ChestCatalog
     private static readonly Dictionary<Vector2Int, List<Entry>> Cells = new();
     private static readonly List<Container> Current = new();
     private static readonly List<Container> Scratch = new();
+    private static readonly List<(Entry Entry, bool Local)> PendingProofs = new();
     private static readonly List<Inventory> Watched = new();
     private static Inventory playerInventory;
     private static long lastPlayerId;
@@ -245,6 +246,18 @@ internal static class ChestCatalog
 
     internal static IReadOnlyList<Container> Nearby(Player player)
     {
+        var chests = FindNearby(player);
+        if (!player || !(Range > 0f) || ChestAuthority.IsReadOnlyQuery || !PendingProofs.Exists(p => p.Local)) return chests;
+        // Container.Load can synchronously query this catalog. Publish the safe
+        // membership first, then recover outside the scan using a stable snapshot.
+        bool recovered = false;
+        foreach (var candidate in PendingProofs.ToArray())
+            if (candidate.Local && ChestAuthority.CanQuery(candidate.Entry.Chest)) recovered = true;
+        return recovered ? FindNearby(player) : chests;
+    }
+
+    private static IReadOnlyList<Container> FindNearby(Player player)
+    {
         if (!player) return Array.Empty<Container>();
         var inventory = player.GetInventory();
         if (!ReferenceEquals(playerInventory, inventory))
@@ -276,7 +289,8 @@ internal static class ChestCatalog
         long playerId = player.GetPlayerID();
         var position = player.transform.position;
         float now = Time.unscaledTime;
-        if (playerId == lastPlayerId && now < refreshAt && (position - lastPosition).sqrMagnitude < 0.0625f) return Current;
+        if (playerId == lastPlayerId && now < refreshAt && (position - lastPosition).sqrMagnitude < 0.0625f &&
+            ProofsUnchanged()) return Current;
         lastPlayerId = playerId;
         lastPosition = position;
         refreshAt = now + RefreshSeconds;
@@ -284,12 +298,22 @@ internal static class ChestCatalog
         var min = CellOf(position - new Vector3(range, 0f, range));
         var max = CellOf(position + new Vector3(range, 0f, range));
         Scratch.Clear();
+        PendingProofs.Clear();
         for (int x = min.x; x <= max.x; x++)
         for (int z = min.y; z <= max.y; z++)
         {
             if (!Cells.TryGetValue(new Vector2Int(x, z), out var bucket)) continue;
             foreach (var entry in bucket)
-                if (MaterialPolicies.SourceAllowed(entry.Chest) && CanUse(entry.Chest, position, playerId, range) && ChestAuthority.CanQuery(entry.Chest)) Scratch.Add(entry.Chest);
+            {
+                if (!MaterialPolicies.SourceAllowed(entry.Chest) || !CanUse(entry.Chest, position, playerId, range)) continue;
+                if (ChestAuthority.HasProofFor(entry.Id))
+                {
+                    bool local = entry.View.GetZDO().IsOwner();
+                    PendingProofs.Add((entry, local));
+                    if (local) continue;
+                }
+                if (ChestAuthority.CanQuery(entry.Chest)) Scratch.Add(entry.Chest);
+            }
         }
         Scratch.Sort(CompareIds);
         if (!SameChests())
@@ -308,6 +332,15 @@ internal static class ChestCatalog
         Scratch.Clear();
         ++queryGeneration;
         return Current;
+    }
+
+    // Ownership can arrive between two queries in one frame.
+    private static bool ProofsUnchanged()
+    {
+        foreach (var proof in PendingProofs)
+            if (!ChestAuthority.HasProofFor(proof.Entry.Id) || !proof.Entry.View ||
+                proof.Entry.View.GetZDO()?.IsOwner() != proof.Local) return false;
+        return true;
     }
 
     // Eligibility/range remains player-relative. Only consumption priority uses
@@ -395,6 +428,7 @@ internal static class ChestCatalog
         Cells.Clear();
         Current.Clear();
         Scratch.Clear();
+        PendingProofs.Clear();
         Distances.Clear();
         SortedDistances.Clear();
         DistanceOrder.Clear();

@@ -234,6 +234,7 @@ public static partial class API
 
     public static ItemDrop[] GetStationInputs(Component station)
     {
+        using var query = ChestAuthority.ReadOnlyQuery();
         if (!ProductionPlanner.Supports(station, false) || !Player.m_localPlayer ||
             !ProductionExecution.Available(station) || !ChestAuthority.CanQuery(station)) return null;
         return ProductionPlanner.PlanStation(Player.m_localPlayer, station, false,
@@ -242,6 +243,7 @@ public static partial class API
 
     public static int CountStationFuel(Component station)
     {
+        using var query = ChestAuthority.ReadOnlyQuery();
         if (!ProductionPlanner.Supports(station, true) || !Player.m_localPlayer ||
             !ProductionExecution.Available(station) || !ChestAuthority.CanQuery(station)) return -1;
         return ProductionPlanner.PlanStation(Player.m_localPlayer, station, true,

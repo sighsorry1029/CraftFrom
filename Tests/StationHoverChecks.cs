@@ -300,11 +300,38 @@ internal static partial class StationHoverChecks
             try
             {
                 f.Near.GetInventory().GetAllItems().Single().m_stack = 9;
-                ChestCatalog.Invalidate();
-                API.GetStationHoverPreview(station, false, false);
-                Check(loadCalls == 0 && rpcCalls == 0 && notifications == 0 && !claim.PayloadVerified &&
-                    unverified.ContainsKey(state.m_uid) && f.Near.GetInventory().GetAllItems().Single().m_stack == 9,
-                    "Hover completed a detached ownership proof or force-loaded stale managed inventory");
+                void CheckPreview(Action query)
+                {
+                    ChestCatalog.Invalidate();
+                    query();
+                    Check(loadCalls == 0 && rpcCalls == 0 && notifications == 0 && !claim.PayloadVerified &&
+                        unverified.ContainsKey(state.m_uid) && f.Near.GetInventory().GetAllItems().Single().m_stack == 9,
+                        "Preview completed a detached ownership proof or force-loaded stale managed inventory");
+                }
+                CheckPreview(() => API.GetStationHoverPreview(station, false, false));
+                CheckPreview(() => Check(API.GetStationInputs(station).Length == 0, "Station inputs exposed quarantined stock"));
+                CheckPreview(() => Check(API.CountStationFuel(station) == 0, "Unexpected station fuel"));
+                var costs = new[] { input.name };
+                CheckPreview(() => Check(API.GetAvailableMaterialUnits(f.Player, costs, new[] { 1 }, 10, null) == 0,
+                    "Material preview exposed quarantined stock"));
+
+                // A new action in the same frame must recheck the authoritative two items.
+                int committed = 0;
+                int duringLoad = -1;
+                void ObserveRecovery()
+                {
+                    if (!claim.PayloadVerified) duringLoad = API.GetAvailableMaterialUnits(f.Player, costs, new[] { 1 }, 10, null);
+                }
+                f.Near.GetInventory().m_onChanged += ObserveRecovery;
+                try
+                {
+                    using (API.RequestMaterialUse(f.Player, costs, new[] { 1 }, 1, null, () => true,
+                        (_, receipt) => receipt(), _ => { }, (count, _) => committed = count))
+                        MaterialOperations.Update();
+                }
+                finally { f.Near.GetInventory().m_onChanged -= ObserveRecovery; }
+                Check(committed == 1 && duringLoad == 0 && claim.PayloadVerified && !unverified.ContainsKey(state.m_uid) &&
+                    f.Near.GetInventory().GetAllItems().Single().m_stack == 1, "Fresh action did not pay once from verified stock");
             }
             finally { unverified.Remove(state.m_uid); }
         }
