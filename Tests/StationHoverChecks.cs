@@ -1285,7 +1285,20 @@ internal static partial class StationHoverChecks
         {
             if (originalNetTime.HasValue) ZNet.instance.SetNetTime(originalNetTime.Value);
             observing = false; StationHoverUi.Reset(); StationHoverRouting.Reset(); ProductionExecution.Cancel(); ChestAuthority.Cancel();
-            for (int i = objects.Count - 1; i >= 0; --i) if (objects[i]) ZNetScene.instance.Destroy(objects[i]);
+            for (int i = objects.Count - 1; i >= 0; --i)
+            {
+                var root = objects[i];
+                if (!root) continue;
+                // ZNetScene.Destroy unregisters only the root view. Some fixture prefabs
+                // also register children, such as the Frost Foundry's activation sound.
+                var views = root.GetComponentsInChildren<ZNetView>(true);
+                for (int j = views.Length - 1; j >= 0; --j)
+                {
+                    var child = views[j];
+                    if (child.gameObject != root && child.IsValid()) ZNetScene.instance.Destroy(child.gameObject);
+                }
+                ZNetScene.instance.Destroy(root);
+            }
             Player.m_localPlayer = previousPlayer; Player.m_localPlayerExists = previousExists;
             ZNet.instance.SetReferencePosition(previousReference); ZNetScene.instance.enabled = previousSceneEnabled;
             if (MessageHud.instance) MessageHud.instance.enabled = previousHudEnabled;
