@@ -167,15 +167,21 @@ internal static class DrawerStorage
         }
         return drawer.Refresh();
     }
-    internal static IReadOnlyList<ExtraInventory> Nearby(Player player)
+    internal static IReadOnlyList<ExtraInventory> RefreshNearby(Player player, bool collectSources)
     {
-        var result = new List<ExtraInventory>();
-        if (type == null || !player) return result;
+        if (type == null || !player) return Array.Empty<ExtraInventory>();
+        List<ExtraInventory> result = null;
         foreach (Component component in (IEnumerable)all.GetValue(null))
-            if (CanUse(component, player.transform.position, player.GetPlayerID(), ChestCatalog.Range) &&
-                ChestAuthority.CanQuery(component) && Refresh(component))
+        {
+            if (!CanUse(component, player.transform.position, player.GetPlayerID(), ChestCatalog.Range) ||
+                !ChestAuthority.CanQuery(component) || !Refresh(component)) continue;
+            if (collectSources)
+            {
+                result ??= new List<ExtraInventory>();
                 result.Add(Sources[component]);
-        return result;
+            }
+        }
+        return result == null ? Array.Empty<ExtraInventory>() : result;
     }
     internal static void Reset() { Sources.Clear(); Deposits.Clear(); }
     internal static void Uninstall()

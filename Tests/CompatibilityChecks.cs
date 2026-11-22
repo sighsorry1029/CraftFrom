@@ -118,7 +118,7 @@ internal static class CompatibilityChecks
         zdo.Set("Prefab", "Wood"); zdo.Set("Quality", 1); zdo.Set("Amount", 5);
         f.Add(f.Bag, "Wood", 1); f.Bag.RemoveAll();
         Check(API.GetAvailableMaterialUnits(f.Player, new[] { "Wood" }, new[] { 1 }, 10, null) == 5, "Drawer count missing");
-        var projection = DrawerStorage.Nearby(f.Player).Single(s => s.Target == drawer).Inventory;
+        var projection = DrawerStorage.RefreshNearby(f.Player, collectSources: true).Single(s => s.Target == drawer).Inventory;
         int reentered = 0;
         projection.m_onChanged += () =>
         {

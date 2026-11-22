@@ -51,7 +51,7 @@ internal static class MaterialSources
         foreach (var inventory in CarriedMaterialProviders.Read(player))
             if (visited.Add(inventory)) yield return (inventory, null);
         if (!allowWorld) yield break;
-        var drawers = DrawerStorage.Nearby(player);
+        var drawers = DrawerStorage.RefreshNearby(player, collectSources: true);
         if (drawers.Count == 0)
         {
             // Ordinary callers already supply the catalog's cached distance order.

@@ -272,7 +272,7 @@ internal static class ChestCatalog
         }
         CarriedContainers.Read(player);
         CarriedMaterialProviders.Refresh(player);
-        DrawerStorage.Nearby(player);
+        DrawerStorage.RefreshNearby(player, collectSources: false);
         long playerId = player.GetPlayerID();
         var position = player.transform.position;
         float now = Time.unscaledTime;
