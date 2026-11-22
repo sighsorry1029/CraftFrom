@@ -68,12 +68,11 @@ internal static class BuildingPlanner
         if (!player || player.GetInventory() == null || chests == null || costs == null || !costs.Valid) return null;
         var remaining = new Dictionary<string, int>(costs.Totals, StringComparer.Ordinal);
         var result = new CraftPlan { Player = player, Quality = 0, Multiplier = 1 };
-        var visitedInventories = new HashSet<Inventory>();
         var visitedItems = new HashSet<ItemDrop.ItemData>();
 
-        void Take(Inventory inventory, Container chest)
+        foreach (var (inventory, chest) in MaterialSources.Read(player, chests, player.transform.position, allowWorld: PathOfValheiman.ChestsFor(piece)))
         {
-            if (inventory == null || !visitedInventories.Add(inventory)) return;
+            if (inventory == null) continue;
             foreach (var item in inventory.GetAllItemsInGridOrder())
             {
                 string name = item?.m_shared?.m_name;
@@ -86,8 +85,6 @@ internal static class BuildingPlanner
             }
         }
 
-        foreach (var source in MaterialSources.Read(player, chests, player.transform.position, allowWorld: PathOfValheiman.ChestsFor(piece)))
-            Take(source.Inventory, source.Chest);
         return remaining.Values.Any(amount => amount > 0) ? null : result;
     }
 
@@ -101,23 +98,21 @@ internal static class BuildingPlanner
             displayRevision == ChestCatalog.Revision && displayWorld == Game.m_worldLevel &&
             Time.unscaledTime < refreshAt) return;
         DisplayStock.Clear();
-        var visitedInventories = new HashSet<Inventory>();
         var visitedItems = new HashSet<ItemDrop.ItemData>();
-        void Add(Inventory contents, bool chest)
+        foreach (var (contents, chest) in MaterialSources.Read(player, chests, player.transform.position))
         {
-            if (contents == null || !visitedInventories.Add(contents)) return;
+            bool world = MaterialSources.IsWorld(contents, chest);
+            if (contents == null) continue;
             foreach (var item in contents.GetAllItems())
             {
                 string name = item?.m_shared?.m_name;
                 if (name == null || item.m_stack <= 0 || item.m_worldLevel < Game.m_worldLevel || !visitedItems.Add(item) ||
                     !MaterialSources.Allows(contents, item)) continue;
                 DisplayStock.TryGetValue(name, out var stock);
-                DisplayStock[name] = chest ? new Stock(stock.Backpack, stock.Chests + item.m_stack) :
+                DisplayStock[name] = world ? new Stock(stock.Backpack, stock.Chests + item.m_stack) :
                     new Stock(stock.Backpack + item.m_stack, stock.Chests);
             }
         }
-        foreach (var source in MaterialSources.Read(player, chests, player.transform.position))
-            Add(source.Inventory, MaterialSources.IsWorld(source.Inventory, source.Chest));
         displayPlayer = player;
         displayInventory = inventory;
         displayRevision = ChestCatalog.Revision;
