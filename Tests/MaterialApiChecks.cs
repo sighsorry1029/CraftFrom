@@ -707,6 +707,9 @@ internal static class MaterialApiChecks
             Player = Spawn(Game.instance.m_playerPrefab, point).GetComponent<Player>();
             Player.SetPlayerID(Game.instance.GetPlayerProfile().GetPlayerID(), "CFC public material API fixture");
             Player.SetLocalPlayer();
+            // Deferred receipts span frames. The dedicated fixture drives the actor
+            // through the material API and has no client input platform for Player.Update.
+            if (ZNet.instance.IsDedicated()) Player.enabled = false;
             ZNet.instance.SetReferencePosition(point);
             if (MessageHud.instance) MessageHud.instance.enabled = false;
             Bag.RemoveAll();
