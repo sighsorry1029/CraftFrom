@@ -57,7 +57,7 @@ internal static class ProductionExecution
     internal static bool Available(Component station, bool recheck = false)
     {
         if (!station || !ProductionPlanner.Supported(station) ||
-            !Plugin.PatchesReady || !Plugin.ProductionEnabled.Value) return false;
+            !Plugin.PatchesReady || !Plugin.BuildingAndProductionEnabled.Value) return false;
         var type = station.GetType();
         if (!recheck && contracts.TryGetValue(type, out var cached) && cached.Until > Time.unscaledTime) return cached.Allowed;
         try

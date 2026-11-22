@@ -23,7 +23,7 @@ internal static class CookingSlotIdentity
     {
         __state = null;
         if (cookedTime != 0f || string.IsNullOrEmpty(itemName) || !Plugin.CollectionPatchesReady ||
-            Plugin.ProductionEnabled?.Value != true) return;
+            !Plugin.BuildingAndProductionEnabled.Value) return;
         var view = ProductionFacilities.View(__instance);
         var state = view && view.IsValid() ? view.GetZDO() : null;
         if (state != null && state.IsOwner() && string.IsNullOrEmpty(state.GetString("slot" + slot))) __state = state;

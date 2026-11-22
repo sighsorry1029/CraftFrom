@@ -62,7 +62,7 @@ internal static class BuildingExecution
         executing.Request.Player == player && executing.Request.Piece == piece;
 
     internal static bool Handles(Player player, Piece piece, bool recheck = false) =>
-        PathOfValheiman.CanManage && Plugin.BuildingReady && Plugin.BuildingEnabled.Value && Plugin.PatchesReady && ZNet.instance &&
+        PathOfValheiman.CanManage && Plugin.BuildingReady && Plugin.BuildingAndProductionEnabled.Value && Plugin.PatchesReady && ZNet.instance &&
         player && player == Player.m_localPlayer && piece && !piece.m_repairPiece && !piece.m_removePiece &&
         !player.NoCostCheat() && ZoneSystem.instance && !ZoneSystem.instance.GetGlobalKey(piece.FreeBuildKey()) &&
         !PathOfValheiman.Packed(player,piece) && BuildingContracts.AllowsPiece(piece) && !BuildingRouting.Delegated(player, piece, recheck) &&

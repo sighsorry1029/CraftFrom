@@ -789,7 +789,7 @@ internal static partial class ProductionWorkflow
         private readonly Vector3 position = new(500f, 150f, 500f);
         private readonly Player oldPlayer = Player.m_localPlayer;
         private readonly bool oldLocalExists = Player.m_localPlayerExists;
-        private readonly bool oldEnabled = Plugin.ProductionEnabled.Value;
+        private readonly bool oldEnabled = Plugin.BuildingAndProductionEnabled.Value;
         private readonly KeyboardShortcut oldShortcut = Plugin.FillAllKey.Value;
         private readonly bool hudEnabled = MessageHud.instance && MessageHud.instance.enabled;
         private readonly FieldInfo knownMaterials = AccessTools.DeclaredField(typeof(Player), "m_knownMaterial");
@@ -805,7 +805,7 @@ internal static partial class ProductionWorkflow
 
         internal void Initialize()
         {
-            Plugin.ProductionEnabled.Value = true;
+            Plugin.BuildingAndProductionEnabled.Value = true;
             Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
             Player = Spawn(Game.instance.m_playerPrefab, position).GetComponent<Player>();
             Player.SetPlayerID(Game.instance.GetPlayerProfile().GetPlayerID(), "CFC production fixture");
@@ -976,7 +976,7 @@ internal static partial class ProductionWorkflow
             Player.m_localPlayerExists = oldLocalExists;
             if (oldPlayer) ZNet.instance.SetReferencePosition(oldPlayer.transform.position);
             if (MessageHud.instance) MessageHud.instance.enabled = hudEnabled;
-            Plugin.ProductionEnabled.Value = oldEnabled;
+            Plugin.BuildingAndProductionEnabled.Value = oldEnabled;
             Plugin.FillAllKey.Value = oldShortcut;
             ChestCatalog.Invalidate();
         }

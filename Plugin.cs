@@ -19,8 +19,9 @@ internal sealed class Plugin : BaseUnityPlugin
 {
     internal const string Id = "sighsorry.CraftFrom";
     internal static ConfigEntry<float> SearchRange;
-    internal static ConfigEntry<bool> ProductionEnabled;
-    internal static ConfigEntry<bool> BuildingEnabled;
+    internal const float MinimumSearchRange = 10f;
+    internal const float MaximumSearchRange = 100f;
+    internal static ConfigEntry<bool> BuildingAndProductionEnabled;
     internal static ConfigEntry<KeyboardShortcut> FillAllKey;
     internal static ConfigEntry<bool> HoverStandaloneEnabled;
     internal static ConfigEntry<int> HoverRows;
@@ -35,25 +36,38 @@ internal sealed class Plugin : BaseUnityPlugin
     private Harmony collectionPatches;
     private Harmony buildingPatches;
 
+    // Optional presentation metadata read by Configuration Manager.
+    private sealed class ConfigurationManagerAttributes
+    {
+        public int? CategoryOrder { get; set; }
+        public int? Order { get; set; }
+    }
+
+    private static ConfigDescription ClientOption(string description, int order, AcceptableValueBase range = null) =>
+        new(description, range, new ConfigurationManagerAttributes { CategoryOrder = 1, Order = order });
+
     private static bool IsBuildingPatch(Type type) => type == typeof(BuildingExecution) || type == typeof(BuildingDisplay) ||
         type.DeclaringType != null && IsBuildingPatch(type.DeclaringType);
 
     private void Awake()
     {
         Log = Logger;
-        SearchRange = Config.Bind("Crafting", "SearchRange", 20f,
-            new ConfigDescription("Maximum distance from the player to a chest in metres.", new AcceptableValueRange<float>(1f, 50f)));
-        ProductionEnabled = Config.Bind("Production", "Enabled", true, "Use nearby chests for cooking station, smelter and fermenter inputs, fireplace and shield-generator fuel, and turret ammunition.");
-        BuildingEnabled = Config.Bind("Building", "Enabled", true,
-            "Use backpack materials first, then nearby chests for ordinary construction. Existing Groundwork shared planting keeps its own transaction.");
-        FillAllKey = Config.Bind("Production", "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift),
-            "Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input. Filling uses backpack materials before nearby chests.");
-        HoverStandaloneEnabled = Config.Bind("Hover", "StandaloneEnabled", true,
-            "Show CraftFrom station input icons, cooking progress and production timers when CraftFrom renders these hints.");
-        HoverRows = Config.Bind("Hover", "Rows", 2,
-            new ConfigDescription("Standalone icon rows, with five icons per row. Occupied cooking slots use the first rows. Zero hides the icons and keeps station tooltip timers.", new AcceptableValueRange<int>(0, 4)));
-        HoverScale = Config.Bind("Hover", "Scale", 1f,
-            new ConfigDescription("Scale of CraftFrom's standalone station icons.", new AcceptableValueRange<float>(0.5f, 2f)));
+        const string general = "1 - General";
+        BuildingAndProductionEnabled = Config.Bind(general, "BuildingAndProductionEnabled", true,
+            new ConfigDescription("Use CraftFrom for ordinary building and production facilities, including bulk actions and CraftFrom's station display. Crafting, upgrading and the material API stay active when disabled.",
+                null, new ConfigurationManagerAttributes { CategoryOrder = 2, Order = 2 }));
+        SearchRange = Config.Bind(general, "SearchRange", 40f,
+            new ConfigDescription("Chest search radius around the player in metres. The server and chest owner can limit this range.",
+                new AcceptableValueRange<float>(MinimumSearchRange, MaximumSearchRange), new ConfigurationManagerAttributes { CategoryOrder = 2, Order = 1 }));
+        const string client = "2 - Client";
+        FillAllKey = Config.Bind(client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift),
+            ClientOption("Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.", 4));
+        HoverStandaloneEnabled = Config.Bind(client, "StandaloneEnabled", true,
+            ClientOption("Show CraftFrom station input icons, cooking progress and production timers when CraftFrom renders these hints.", 3));
+        HoverRows = Config.Bind(client, "Rows", 2,
+            ClientOption("Standalone icon rows, with five icons per row. Occupied cooking slots use the first rows. Zero hides the icons and keeps station tooltip timers.", 2, new AcceptableValueRange<int>(0, 4)));
+        HoverScale = Config.Bind(client, "Scale", 1f,
+            ClientOption("Scale of CraftFrom's standalone station icons.", 1, new AcceptableValueRange<float>(0.5f, 2f)));
         patches = new Harmony(Id);
         try
         {

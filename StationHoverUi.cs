@@ -87,7 +87,8 @@ internal sealed class StationHoverUi : MonoBehaviour
         if (instance && instance.hud == __instance) Reset();
     }
 
-    private static bool Enabled() => Plugin.PatchesReady && Plugin.HoverPatchesReady && Plugin.HoverStandaloneEnabled?.Value == true &&
+    private static bool Enabled() => Plugin.PatchesReady && Plugin.HoverPatchesReady &&
+        Plugin.BuildingAndProductionEnabled.Value && Plugin.HoverStandaloneEnabled?.Value == true &&
         Plugin.HoverRows != null && Plugin.HoverRows.Value > 0;
 
     private static bool CanShow(Hud currentHud, Player player) => currentHud && player &&

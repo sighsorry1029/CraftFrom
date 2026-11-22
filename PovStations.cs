@@ -158,12 +158,12 @@ internal static class PovStations
             yield return i;
         }
     }
-    private static long Creator(Piece piece) => FeedInstalled && Plugin.ProductionEnabled.Value ?
+    private static long Creator(Piece piece) => FeedInstalled && Plugin.BuildingAndProductionEnabled.Value ?
         piece.GetComponent<ZNetView>()?.GetZDO()?.GetLong(ZDOVars.s_creator) ?? 0 : piece.GetCreator();
 
     internal static bool NetworkFeed(ZDO station, long owner, ZDO chest)
     {
-        if (!FeedInstalled || !Plugin.ProductionEnabled.Value || station == null || chest == null || station.GetOwner() != owner ||
+        if (!FeedInstalled || !Plugin.BuildingAndProductionEnabled.Value || station == null || chest == null || station.GetOwner() != owner ||
             station.GetLong(ZDOVars.s_creator) == 0 || !ZNetScene.instance) return false;
         var prefab = ZNetScene.instance.GetPrefab(station.GetPrefab());
         return prefab && prefab.GetComponent<Smelter>() &&
@@ -172,7 +172,7 @@ internal static class PovStations
     }
     internal static bool FeedAccess(Smelter station, Component resource, long owner, float cap)
     {
-        if (!FeedInstalled || !Plugin.ProductionEnabled.Value || !station || !resource || cap <= 0) return false;
+        if (!FeedInstalled || !Plugin.BuildingAndProductionEnabled.Value || !station || !resource || cap <= 0) return false;
         var view = station.GetComponent<ZNetView>();
         if (!view || !view.IsValid() || view.GetZDO().GetOwner() != owner || !built(view, key(station))) return false;
         var creator = view.GetZDO().GetLong(ZDOVars.s_creator);
@@ -183,7 +183,7 @@ internal static class PovStations
     }
     private static bool Feed(Smelter station)
     {
-        if (!FeedInstalled || !Plugin.ProductionEnabled.Value) return false;
+        if (!FeedInstalled || !Plugin.BuildingAndProductionEnabled.Value) return false;
         var view = station.GetComponent<ZNetView>();
         if (!view || !view.IsValid() || !view.IsOwner() || ChestAuthority.HasAttempt || !built(view, key(station))) return true;
         var time = timers.GetOrCreateValue(station);
@@ -246,7 +246,7 @@ internal static class PovStations
         return accepted;
     }
 
-    internal static bool Double(Fermenter f) => brewInstalled && Plugin.ProductionEnabled.Value && f && built(ProductionFacilities.View(f), "double");
+    internal static bool Double(Fermenter f) => brewInstalled && Plugin.BuildingAndProductionEnabled.Value && f && built(ProductionFacilities.View(f), "double");
     internal static bool PromotionPending(Fermenter f) => brewInstalled && ProductionFacilities.View(f)?.GetZDO()?.GetInt("pt.q") != 0;
     internal static bool Second(Fermenter f, bool explicitItem = false) => Double(f) && !ProductionFacilities.FermenterEmpty(f) &&
         (explicitItem || nativeStatus(f) == fermentingStatus) && ProductionFacilities.View(f).GetZDO().GetInt("pt.q") == 0;

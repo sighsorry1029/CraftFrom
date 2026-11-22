@@ -19,8 +19,8 @@ namespace CraftFrom.Tests;
 internal static class ProductionOwnershipWorkflow
 {
     private const string IsolatedFolder = "cfc-native-1811a1283c5f4280bbf426b5f45694b2";
-    private const string Hello = "sighsorry.CraftFrom.Range5";
-    private const string Capability = "sighsorry.CraftFrom.PeerRange5";
+    private const string Hello = "sighsorry.CraftFrom.Range6";
+    private const string Capability = "sighsorry.CraftFrom.PeerRange6";
     private const string Exchange = "sighsorry.CraftFrom.Ownership4";
     private static readonly MethodInfo SaveContainer = AccessTools.DeclaredMethod(typeof(Container), "Save");
     private static readonly MethodInfo AddOre = AccessTools.DeclaredMethod(typeof(Smelter), "OnAddOre");
@@ -125,7 +125,7 @@ internal static class ProductionOwnershipWorkflow
         throw new TimeoutException(stage);
     }
 
-    internal static void Exercise(Action<string> log, bool pov = false)
+    internal static void Exercise(Action<string> log, bool pov = false, bool rangeOnly = false)
     {
         var position = new Vector3(563, 155, 582);
         var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -143,8 +143,27 @@ internal static class ProductionOwnershipWorkflow
             var peers = endpoints.ToArray();
             foreach (var endpoint in peers) endpoint.Client.Invoke(Hello, 10f);
             Pump(peers, () => peers.All(e => e.Ranges.ContainsKey(server) && peers.All(p => e.Ranges.ContainsKey(p.Peer.m_uid))),
-                "two Range5 capability handshakes");
-            log("CFC_PRODUCTION_OWNERSHIP_HANDSHAKE two localhost TCP ZRpc connections, current Range5/Ownership4 protocol");
+                "two Range6 capability handshakes");
+            log("CFC_PRODUCTION_OWNERSHIP_HANDSHAKE two localhost TCP ZRpc connections, current Range6/Ownership4 protocol");
+
+            if (rangeOnly)
+            {
+                foreach (float range in new[] { 100f, 40f, 10f })
+                {
+                    peers[0].Client.Invoke(Hello, range);
+                    Pump(peers, () => peers.All(e => e.Ranges[peers[0].Peer.m_uid] == range), "live peer range change");
+                }
+                float previous = Plugin.SearchRange.Value;
+                try
+                {
+                    Plugin.SearchRange.Value = 100;
+                    ChestAuthority.Tick();
+                    Pump(peers, () => peers.All(e => e.Ranges[server] == 100f), "live server range change");
+                }
+                finally { Plugin.SearchRange.Value = previous; ChestAuthority.Tick(); }
+                log("CFC_RANGE_PASS two TCP peers observed 100/40/10 metre changes and the server's 100 metre cap");
+                return;
+            }
 
             var chestObject = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("piece_chest_wood"), position, Quaternion.identity);
             targets.Add(chestObject);

@@ -11,8 +11,8 @@ internal static class ChestAuthority
 {
     // Direct ZRpc connections let the server bind a request to the actual peer.
     // Vanilla routed-RPC sender IDs are read from the packet, not the socket.
-    private const string Hello = Plugin.Id + ".Range5";
-    private const string Capability = Plugin.Id + ".PeerRange5";
+    private const string Hello = Plugin.Id + ".Range6";
+    private const string Capability = Plugin.Id + ".PeerRange6";
     private const string Exchange = Plugin.Id + ".Ownership4";
     private const float Timeout = 6f;
     private const float StationRange = 5f;
@@ -165,8 +165,9 @@ internal static class ChestAuthority
         peer.m_rpc.Register<long, float>(Capability, (rpc, uid, range) =>
         {
             if (ZNet.instance.IsServer() || peer != ZNet.instance.GetServerPeer() || uid == 0) return;
-            if (range >= 1 && range <= 50) PeerRanges[uid] = range;
-            else PeerRanges.Remove(uid);
+            if (ValidRange(range)) PeerRanges[uid] = range;
+            else if (range == 0f) PeerRanges.Remove(uid); // Disconnected peer.
+            else return;
             ChestCatalog.Invalidate();
         });
         peer.m_rpc.Register<long, long, ZPackage>(Exchange,
@@ -175,9 +176,12 @@ internal static class ChestAuthority
             peer.m_rpc.Invoke(Hello, ChestCatalog.Range);
     }
 
+    private static bool ValidRange(float range) =>
+        range >= Plugin.MinimumSearchRange && range <= Plugin.MaximumSearchRange;
+
     private static void OnHello(ZNetPeer peer, float range)
     {
-        if (!ZNet.instance.IsServer() || !peer.IsReady() || !(range >= 1 && range <= 50))
+        if (!ZNet.instance.IsServer() || !peer.IsReady() || !ValidRange(range))
             return;
         bool seen = PeerRanges.TryGetValue(peer.m_uid, out float old);
         if (seen && old == range) return;
@@ -426,7 +430,7 @@ internal static class ChestAuthority
     private static void Receive(ZNetPeer peer, long from, long to, ZPackage pkg)
     {
         // The v4 contract additionally requires registered destination policies.
-        // Older peers cannot advertise Range5 and bypass destination authorization.
+        // Only peers participating in the current range protocol can exchange ownership.
         if ((pkg.Size() != 80 && pkg.Size() != 88) || !peer.IsReady() || !PeerRanges.TryGetValue(peer.m_uid, out float peerRange))
             return;
         Transfer transfer;

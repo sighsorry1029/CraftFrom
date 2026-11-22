@@ -248,7 +248,7 @@ internal static class StationOrderingChecks
         private readonly bool oldHudEnabled = MessageHud.instance && MessageHud.instance.enabled;
         private readonly Vector3 oldReferencePosition = ZNet.instance.GetReferencePosition();
         private readonly float oldRange = Plugin.SearchRange.Value;
-        private readonly bool oldProduction = Plugin.ProductionEnabled.Value;
+        private readonly bool oldProduction = Plugin.BuildingAndProductionEnabled.Value;
         private readonly KeyboardShortcut oldShortcut = Plugin.FillAllKey.Value;
         internal Player Player;
         internal Container Far, Near;
@@ -259,7 +259,7 @@ internal static class StationOrderingChecks
         {
             ZNetScene.instance.enabled = false;
             Plugin.SearchRange.Value = 20f;
-            Plugin.ProductionEnabled.Value = true;
+            Plugin.BuildingAndProductionEnabled.Value = true;
             Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
             Player = Spawn(Game.instance.m_playerPrefab, Point).GetComponent<Player>();
             Player.SetPlayerID(Game.instance.GetPlayerProfile().GetPlayerID(), "CFC station ordering fixture");
@@ -328,7 +328,7 @@ internal static class StationOrderingChecks
             ZNetScene.instance.enabled = oldSceneEnabled;
             if (MessageHud.instance) MessageHud.instance.enabled = oldHudEnabled;
             Plugin.SearchRange.Value = oldRange;
-            Plugin.ProductionEnabled.Value = oldProduction;
+            Plugin.BuildingAndProductionEnabled.Value = oldProduction;
             Plugin.FillAllKey.Value = oldShortcut;
             RecipePlanner.Reset();
             ChestCatalog.Invalidate();
