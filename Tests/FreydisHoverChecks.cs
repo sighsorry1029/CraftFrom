@@ -46,7 +46,7 @@ internal static partial class StationHoverChecks
             state.Set(ZDOVars.s_level, 5);
             text = ReadHover();
             Check(text.Contains("5/5") && !text.Contains("00:30"), "A full Freydis collector kept its countdown");
-            Plugin.HoverStandaloneEnabled.Value = false;
+            Plugin.ShowStationIconsAndTimers.Value = false;
             Check(ReadHover().Contains("5/5") == combined, "The standalone display setting overrode Freydis timer ownership");
         }
         finally { ZNetScene.instance.Destroy(station); }

@@ -92,7 +92,7 @@ internal sealed class StationHoverUi : MonoBehaviour
     }
 
     private static bool Enabled() => Plugin.PatchesReady && Plugin.HoverPatchesReady &&
-        Plugin.HoverStandaloneEnabled?.Value == true &&
+        Plugin.ShowStationIconsAndTimers?.Value == true &&
         Plugin.HoverRows != null && Plugin.HoverRows.Value > 0;
 
     private static bool CanShow(Hud currentHud, Player player) => currentHud && player &&

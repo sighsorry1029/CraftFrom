@@ -37,7 +37,7 @@ internal static class StationHoverTime
     private static ZDO VisibleState(Component station)
     {
         if (!station || !Plugin.HoverPatchesReady ||
-            Plugin.HoverStandaloneEnabled?.Value != true || !StationHoverRouting.AllowStandaloneTime()) return null;
+            Plugin.ShowStationIconsAndTimers?.Value != true || !StationHoverRouting.AllowStandaloneTime()) return null;
         var player = Player.m_localPlayer;
         if (!player || player.IsDead() || player.IsTeleporting()) return null;
         using (ChestAuthority.ReadOnlyQuery())

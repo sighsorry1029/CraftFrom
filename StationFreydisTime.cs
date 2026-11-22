@@ -45,7 +45,7 @@ internal static class StationFreydisTime
         ref string __result)
     {
         if (failed || string.IsNullOrEmpty(__result) || !Plugin.HoverPatchesReady ||
-            Plugin.HoverStandaloneEnabled?.Value != true || !StationHoverRouting.AllowStandaloneTime()) return;
+            Plugin.ShowStationIconsAndTimers?.Value != true || !StationHoverRouting.AllowStandaloneTime()) return;
         try
         {
             var player = Player.m_localPlayer;

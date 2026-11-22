@@ -739,7 +739,7 @@ internal static partial class StationHoverChecks
         string hint = StationHoverTime.IsKorean() ? "인벤토리 왼쪽 위 칸부터 투입" : "Uses inventory slots from the top left";
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.LeftShift);
         bool fineDining = Chainloader.PluginInfos.TryGetValue("sighsorry.FineDining", out var provider);
-        if (fineDining) Plugin.HoverStandaloneEnabled.Value = false;
+        if (fineDining) Plugin.ShowStationIconsAndTimers.Value = false;
 
         void AssertHint(bool expected)
         {
@@ -794,7 +794,7 @@ internal static partial class StationHoverChecks
         finally { rows.Value = saved; }
         State(station).Set("slot0", station.m_conversion.First(c => c.m_from == foods[0]).m_to.name);
         AssertHint(true); // Collection still takes precedence over insertion.
-        Plugin.HoverStandaloneEnabled.Value = false;
+        Plugin.ShowStationIconsAndTimers.Value = false;
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
         AssertHint(true);
         Hovering(f.Player) = f.Near.gameObject;
@@ -869,7 +869,7 @@ internal static partial class StationHoverChecks
         State(cooking).Set("slot0", food.m_to.name); State(cooking).Set("slotstatus0", 1);
         Check(!cookingHover.GetHoverText().Contains(line), "A collect interaction incorrectly advertised filling inputs");
 
-        Plugin.HoverRows.Value = 0; Plugin.HoverStandaloneEnabled.Value = false;
+        Plugin.HoverRows.Value = 0; Plugin.ShowStationIconsAndTimers.Value = false;
         Check(fire.GetHoverText().EndsWith(line, StringComparison.Ordinal),
             "Hiding standalone icons also hid the input instruction");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.F, KeyCode.LeftControl);
@@ -924,10 +924,10 @@ internal static partial class StationHoverChecks
         Check(!StationHoverUi.Visible, "Zero configured rows did not hide standalone hints");
         Plugin.HoverRows.Value = rows;
         StationHoverUi.Show(Hud.instance, ready);
-        Plugin.HoverStandaloneEnabled.Value = false;
+        Plugin.ShowStationIconsAndTimers.Value = false;
         StationHoverUi.Refresh(Hud.instance, f.Player);
         Check(!StationHoverUi.Visible, "Unavailable API left stale standalone rows visible");
-        Plugin.HoverStandaloneEnabled.Value = true;
+        Plugin.ShowStationIconsAndTimers.Value = true;
         Check(StationHoverUi.Show(Hud.instance, ready), "Renderer did not recover after a temporary unavailable state");
         StationHoverUi.Reset();
         Check(!StationHoverUi.Root && !StationHoverUi.Visible, "Renderer reset retained its root/state");
@@ -1158,7 +1158,7 @@ internal static partial class StationHoverChecks
         private readonly bool previousHudEnabled = MessageHud.instance && MessageHud.instance.enabled;
         private readonly Vector3 previousReference = ZNet.instance.GetReferencePosition();
         private readonly float previousRange = Plugin.SearchRange.Value;
-        private readonly bool previousStandalone = Plugin.HoverStandaloneEnabled.Value;
+        private readonly bool previousIconsAndTimers = Plugin.ShowStationIconsAndTimers.Value;
         private readonly bool previousOrderHint = Plugin.ShowInputOrderHint.Value;
         private readonly int previousRows = Plugin.HoverRows.Value;
         private readonly float previousScale = Plugin.HoverScale.Value;
@@ -1176,7 +1176,7 @@ internal static partial class StationHoverChecks
         {
             ZNetScene.instance.enabled = false;
             Plugin.SearchRange.Value = 20f;
-            Plugin.HoverStandaloneEnabled.Value = true; Plugin.HoverRows.Value = 2; Plugin.HoverScale.Value = 1f;
+            Plugin.ShowStationIconsAndTimers.Value = true; Plugin.HoverRows.Value = 2; Plugin.HoverScale.Value = 1f;
             Plugin.ShowInputOrderHint.Value = true;
             Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
             Player = Spawn(Game.instance.m_playerPrefab, point).GetComponent<Player>();
@@ -1308,7 +1308,7 @@ internal static partial class StationHoverChecks
                 SetHudVisible(Hud.instance, oldHudVisible);
             }
             Plugin.SearchRange.Value = previousRange;
-            Plugin.HoverStandaloneEnabled.Value = previousStandalone; Plugin.HoverRows.Value = previousRows;
+            Plugin.ShowStationIconsAndTimers.Value = previousIconsAndTimers; Plugin.HoverRows.Value = previousRows;
             Plugin.ShowInputOrderHint.Value = previousOrderHint;
             Plugin.HoverScale.Value = previousScale; Plugin.FillAllKey.Value = previousShortcut;
             ChestCatalog.Invalidate();
