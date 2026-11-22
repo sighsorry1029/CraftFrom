@@ -225,7 +225,7 @@ internal static class CraftExecution
         if (committed) throw new InvalidOperationException("Craft payment was invoked twice.");
         foreach (var debit in plan.Debits)
         {
-            if (MaterialSources.Find(debit.Inventory)?.Ready() == false || debit.Amount <= 0 ||
+            if ((debit.Chest && !(ChestCatalog.Range > 0f)) || debit.Amount <= 0 ||
                 debit.Item.m_stack < debit.Amount || !debit.Inventory.ContainsItem(debit.Item) ||
                 !MaterialSources.Remove(debit.Inventory, debit.Item, debit.Amount))
                 throw new InvalidOperationException("The reserved ingredient is no longer available.");

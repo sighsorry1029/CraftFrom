@@ -3,13 +3,14 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
+using ServerSync;
 using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("CraftFrom.Tests")]
 
 namespace CraftFrom;
 
-[BepInPlugin(Id, "CraftFrom", "0.1.0")]
+[BepInPlugin(Id, "CraftFrom", PluginVersion)]
 [BepInDependency(PathOfValheiman.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("Azumatt.AzuCraftyBoxes")]
 [BepInIncompatibility("aedenthorn.CraftFromContainers")]
@@ -18,10 +19,14 @@ namespace CraftFrom;
 internal sealed class Plugin : BaseUnityPlugin
 {
     internal const string Id = "sighsorry.CraftFrom";
+    private const string PluginVersion = "0.1.0";
     internal static ConfigEntry<float> SearchRange;
-    internal const float MinimumSearchRange = 10f;
+    private static readonly ConfigSync Sync = new(Id) { DisplayName = "CraftFrom", CurrentVersion = PluginVersion, IsLocked = true };
+    private static SyncedConfigEntry<float> syncedRange;
+    // ServerSync retains a local base value once this particular entry has been received.
+    internal static float ActiveSearchRange => ZNet.instance && !ZNet.instance.IsServer() &&
+        (!Sync.InitialSyncDone || syncedRange?.LocalBaseValue == null) ? 0f : SearchRange.Value;
     internal const float MaximumSearchRange = 100f;
-    internal static ConfigEntry<bool> BuildingAndProductionEnabled;
     internal static ConfigEntry<KeyboardShortcut> FillAllKey;
     internal static ConfigEntry<bool> HoverStandaloneEnabled;
     internal static ConfigEntry<int> HoverRows;
@@ -49,16 +54,31 @@ internal sealed class Plugin : BaseUnityPlugin
     private static bool IsBuildingPatch(Type type) => type == typeof(BuildingExecution) || type == typeof(BuildingDisplay) ||
         type.DeclaringType != null && IsBuildingPatch(type.DeclaringType);
 
+    // The vendored ServerSync keeps the previous client admin exemption across worlds.
+    // Start each server with a fresh exemption before accepting any peers.
+    [HarmonyPatch(typeof(ZNet), "Awake"), HarmonyPostfix]
+    private static void ResetServerExemption(ZNet __instance)
+    {
+        if (__instance.IsServer()) AccessTools.DeclaredField(typeof(ConfigSync), "lockExempt").SetValue(null, false);
+    }
+
+    // ServerSync lets remote admins edit the live setting. Their personal config file still belongs to them.
+    [HarmonyPatch(typeof(ConfigEntryBase), nameof(ConfigEntryBase.GetSerializedValue)), HarmonyPostfix]
+    private static void SerializeLocalRadius(ConfigEntryBase __instance, ref string __result)
+    {
+        if (ReferenceEquals(__instance, SearchRange) && syncedRange?.LocalBaseValue is float local && !Sync.IsLocked)
+            __result = TomlTypeConverter.ConvertToString(local, typeof(float));
+    }
+
     private void Awake()
     {
         Log = Logger;
         const string general = "1 - General";
-        BuildingAndProductionEnabled = Config.Bind(general, "BuildingAndProductionEnabled", true,
-            new ConfigDescription("Use CraftFrom for ordinary building and production facilities, including bulk actions and CraftFrom's station display. Crafting, upgrading and the material API stay active when disabled.",
-                null, new ConfigurationManagerAttributes { CategoryOrder = 2, Order = 2 }));
         SearchRange = Config.Bind(general, "SearchRange", 40f,
-            new ConfigDescription("Chest search radius around the player in metres. The server and chest owner can limit this range.",
-                new AcceptableValueRange<float>(MinimumSearchRange, MaximumSearchRange), new ConfigurationManagerAttributes { CategoryOrder = 2, Order = 1 }));
+            new ConfigDescription("Server-synced chest search radius around the player in metres. Zero uses only the player's inventory for crafting, building, facility inputs and material requests.",
+                new AcceptableValueRange<float>(0f, MaximumSearchRange), new ConfigurationManagerAttributes { CategoryOrder = 2 }));
+        syncedRange = Sync.AddConfigEntry(SearchRange);
+        syncedRange.SynchronizedConfig = true;
         const string client = "2 - Client";
         FillAllKey = Config.Bind(client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift),
             ClientOption("Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.", 4));
@@ -72,7 +92,7 @@ internal sealed class Plugin : BaseUnityPlugin
         try
         {
             foreach (var type in typeof(Plugin).Assembly.GetTypes())
-                if (type != typeof(StationHoverUi) && type != typeof(CookingCollection) &&
+                if (type.Namespace == typeof(Plugin).Namespace && type != typeof(StationHoverUi) && type != typeof(CookingCollection) &&
                     type != typeof(CookingDropReceipt) && type != typeof(CookingSlotIdentity) &&
                     !IsBuildingPatch(type)) patches.CreateClassProcessor(type).Patch();
             PatchesReady = true;

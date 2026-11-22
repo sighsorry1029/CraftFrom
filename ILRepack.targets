@@ -1,0 +1,10 @@
+<Project>
+  <Target Name="MergeCraftFrom" AfterTargets="Build">
+    <ItemGroup>
+      <CraftFromMergeInput Include="$(IntermediateOutputPath)$(TargetFileName);$(MSBuildProjectDirectory)\Libs\ServerSync.dll" />
+      <CraftFromReferencePath Include="$(ManagedPath);$(CorePath)" />
+    </ItemGroup>
+    <ILRepack InputAssemblies="@(CraftFromMergeInput)" OutputFile="$(TargetPath)" Internalize="true"
+              TargetKind="SameAsPrimaryAssembly" LibraryPath="@(CraftFromReferencePath)" DebugInfo="true" />
+  </Target>
+</Project>

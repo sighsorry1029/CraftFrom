@@ -11,17 +11,16 @@ internal static class ChestAuthority
 {
     // Direct ZRpc connections let the server bind a request to the actual peer.
     // Vanilla routed-RPC sender IDs are read from the packet, not the socket.
-    private const string Hello = Plugin.Id + ".Range6";
-    private const string Capability = Plugin.Id + ".PeerRange6";
+    private const string Hello = Plugin.Id + ".Sharing7";
+    private const string Capability = Plugin.Id + ".PeerSharing7";
     private const string Exchange = Plugin.Id + ".Ownership4";
     private const float Timeout = 6f;
     private const float StationRange = 5f;
     // In a request the revision field identifies the handoff role. Replies carry
     // the owner's real data revision. Earlier implementations reject role 2.
     private const uint BulkCookingRemoval = 2u;
-    private static readonly Dictionary<long, float> PeerRanges = new();
+    private static readonly HashSet<long> Participants = new();
     private static readonly HashSet<ZNetPeer> Connections = new();
-    private static volatile bool rangeDirty;
     private static readonly Func<Container, bool> LoadInventory =
         AccessTools.MethodDelegate<Func<Container, bool>>(AccessTools.DeclaredMethod(typeof(Container), "Load", Type.EmptyTypes));
     private static readonly Action<Container> SaveInventory =
@@ -82,6 +81,7 @@ internal static class ChestAuthority
     {
         internal Player Player;
         internal Smelter Machine;
+        internal Container RepairAnvil;
         internal bool Feeding;
         internal ZDOID Character;
         internal long Nonce;
@@ -159,66 +159,49 @@ internal static class ChestAuthority
     {
         if (!Connections.Add(peer))
             return;
-        if (Connections.Count == 1)
-            Plugin.SearchRange.SettingChanged += RangeChanged;
-        peer.m_rpc.Register<float>(Hello, (rpc, range) => OnHello(peer, range));
-        peer.m_rpc.Register<long, float>(Capability, (rpc, uid, range) =>
+        peer.m_rpc.Register(Hello, rpc => OnHello(peer));
+        peer.m_rpc.Register<long, bool>(Capability, (rpc, uid, present) =>
         {
             if (ZNet.instance.IsServer() || peer != ZNet.instance.GetServerPeer() || uid == 0) return;
-            if (ValidRange(range)) PeerRanges[uid] = range;
-            else if (range == 0f) PeerRanges.Remove(uid); // Disconnected peer.
-            else return;
+            if (present) Participants.Add(uid);
+            else Participants.Remove(uid);
             ChestCatalog.Invalidate();
         });
         peer.m_rpc.Register<long, long, ZPackage>(Exchange,
             (rpc, from, to, pkg) => Receive(peer, from, to, pkg));
         if (!ZNet.instance.IsServer())
-            peer.m_rpc.Invoke(Hello, ChestCatalog.Range);
+            peer.m_rpc.Invoke(Hello);
     }
 
-    private static bool ValidRange(float range) =>
-        range >= Plugin.MinimumSearchRange && range <= Plugin.MaximumSearchRange;
-
-    private static void OnHello(ZNetPeer peer, float range)
+    private static void OnHello(ZNetPeer peer)
     {
-        if (!ZNet.instance.IsServer() || !peer.IsReady() || !ValidRange(range))
-            return;
-        bool seen = PeerRanges.TryGetValue(peer.m_uid, out float old);
-        if (seen && old == range) return;
-        if (!seen)
-        {
-            peer.m_rpc.Invoke(Capability, ZNet.GetUID(), ChestCatalog.Range);
-            foreach (var other in PeerRanges)
-                peer.m_rpc.Invoke(Capability, other.Key, other.Value);
-        }
-        PeerRanges[peer.m_uid] = range;
-        BroadcastRange(peer.m_uid, range);
+        if (!ZNet.instance.IsServer() || !peer.IsReady() || !Participants.Add(peer.m_uid)) return;
+        peer.m_rpc.Invoke(Capability, ZNet.GetUID(), true);
+        foreach (long uid in Participants)
+            if (uid != peer.m_uid) peer.m_rpc.Invoke(Capability, uid, true);
+        BroadcastParticipant(peer.m_uid, true);
     }
 
-    private static void BroadcastRange(long uid, float range)
+    private static void BroadcastParticipant(long uid, bool present)
     {
-        foreach (long connected in PeerRanges.Keys)
-            ZNet.instance.GetPeer(connected)?.m_rpc.Invoke(Capability, uid, range);
+        foreach (long connected in Participants)
+            ZNet.instance.GetPeer(connected)?.m_rpc.Invoke(Capability, uid, present);
         ChestCatalog.Invalidate();
     }
-
-    private static void RangeChanged(object sender, EventArgs args) => rangeDirty = true;
 
     [HarmonyPatch(typeof(ZRoutedRpc), nameof(ZRoutedRpc.RemovePeer)), HarmonyPrefix]
     private static void Disconnected(ZNetPeer peer)
     {
         Connections.Remove(peer);
-        if (Connections.Count == 0)
-            Plugin.SearchRange.SettingChanged -= RangeChanged;
         Unregister(peer);
         if (!ZNet.instance.IsServer())
         {
-            PeerRanges.Clear();
+            Participants.Clear();
             ChestCatalog.Invalidate();
             Complete(false);
         }
-        else if (PeerRanges.Remove(peer.m_uid))
-            BroadcastRange(peer.m_uid, 0);
+        else if (Participants.Remove(peer.m_uid))
+            BroadcastParticipant(peer.m_uid, false);
     }
 
     private static void Unregister(ZNetPeer peer)
@@ -281,41 +264,37 @@ internal static class ChestAuthority
             CanUse(station, player.transform.position, player.GetPlayerID(), zdo.GetOwner());
     }
 
-    private static bool CanUse(Component target, Vector3 position, long playerId, long source)
+    private static bool CanUse(Component target, Vector3 position, long playerId, long source, Container repairAnvil = null)
     {
         if (!target || !ReplicaTrusted(target, State(target))) return false;
         if (target is Container chest)
         {
-            if (PovRunes.Special(chest)) return PovRunes.Access(chest, position, playerId, LimitFor(source));
+            if (PovRunes.Special(chest))
+            {
+                // An already owned anvil may be the repair destination even when its ledger cannot fund the repair.
+                float range = LimitFor(source);
+                if (range == 0 && chest == repairAnvil && source == ZNet.GetUID() && PovRunes.IsAnvil(chest))
+                    range = StationRange;
+                return PovRunes.Access(chest, position, playerId, range);
+            }
             if (MaterialPolicies.IsProtected(chest.gameObject))
-                return LimitFor(source) > 0 && ChestCatalog.CanUse(chest, position, playerId, StationRange) &&
+                return Participates(source) && ChestCatalog.CanUse(chest, position, playerId, StationRange) &&
                     MaterialPolicies.DestinationAllowed(chest, playerId);
             return ChestCatalog.CanUse(chest, position, playerId, LimitFor(source));
         }
         if (DrawerStorage.IsDrawer(target)) return DrawerStorage.CanUse(target, position, playerId, LimitFor(source));
-        return IsStation(target) && source != 0 && ZNet.instance &&
-            (source == ZNet.GetUID() || PeerRanges.ContainsKey(source)) &&
+        return IsStation(target) && Participates(source) &&
             (target.transform.position - position).sqrMagnitude <= StationRange * StationRange &&
             ProductionAccess.CanUse(target, position, playerId);
     }
 
-    internal static float EffectiveRange(float requester, float server, float owner) =>
-        Mathf.Min(requester, Mathf.Min(server, owner));
+    private static bool Participates(long uid) => uid != 0 && ZNet.instance &&
+        (uid == ZNet.GetUID() || Participants.Contains(uid));
 
-    private static float LimitFor(long source)
-    {
-        if (source == 0 || !ZNet.instance) return 0;
-        float local = ChestCatalog.Range;
-        float owner = local;
-        if (source != ZNet.GetUID() && !PeerRanges.TryGetValue(source, out owner)) return 0;
-        var serverPeer = ZNet.instance.GetServerPeer();
-        // With a vanilla server only locally owned chests participate.
-        float server = serverPeer != null && PeerRanges.TryGetValue(serverPeer.m_uid, out float cap) ? cap : local;
-        return EffectiveRange(local, server, owner);
-    }
+    private static float LimitFor(long source) => Participates(source) ? ChestCatalog.Range : 0f;
 
     internal static void Acquire(Player player, IReadOnlyList<Container> chests, Action<bool> finished, Component station = null,
-        bool cookingCollection = false, IEnumerable<Inventory> inventories = null)
+        bool cookingCollection = false, IEnumerable<Inventory> inventories = null, Container repairAnvil = null)
     {
         if (pending?.Feeding == true && player && player == Player.m_localPlayer) Complete(false);
         if (pending != null || executing != null || !player || player != Player.m_localPlayer || player.IsDead())
@@ -325,7 +304,7 @@ internal static class ChestAuthority
         }
         var attempt = new Attempt
         {
-            Player = player, Character = player.GetZDOID(), Nonce = BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0),
+            Player = player, RepairAnvil = repairAnvil, Character = player.GetZDOID(), Nonce = BitConverter.ToInt64(Guid.NewGuid().ToByteArray(), 0),
             Deadline = Time.realtimeSinceStartup + Timeout, Finished = finished
         };
         foreach (var chest in chests)
@@ -390,7 +369,7 @@ internal static class ChestAuthority
     private static bool Allowed(Attempt attempt, Component target, long owner)
     {
         if (!attempt.Feeding)
-            return CanUse(target, attempt.Player.transform.position, attempt.Player.GetPlayerID(), owner);
+            return CanUse(target, attempt.Player.transform.position, attempt.Player.GetPlayerID(), owner, attempt.RepairAnvil);
         if (owner != ZNet.GetUID() && target is Container chest)
         {
             var user = Player.m_localPlayer;
@@ -423,15 +402,15 @@ internal static class ChestAuthority
             return;
         }
         var peer = ZNet.instance.IsServer() ? ZNet.instance.GetPeer(to) : ZNet.instance.GetServerPeer();
-        if (peer != null && peer.IsReady() && PeerRanges.ContainsKey(peer.m_uid))
+        if (peer != null && peer.IsReady() && Participants.Contains(peer.m_uid))
             peer.m_rpc.Invoke(Exchange, from, to, transfer.Write());
     }
 
     private static void Receive(ZNetPeer peer, long from, long to, ZPackage pkg)
     {
         // The v4 contract additionally requires registered destination policies.
-        // Only peers participating in the current range protocol can exchange ownership.
-        if ((pkg.Size() != 80 && pkg.Size() != 88) || !peer.IsReady() || !PeerRanges.TryGetValue(peer.m_uid, out float peerRange))
+        // Only peers participating in the current sharing protocol can exchange ownership.
+        if ((pkg.Size() != 80 && pkg.Size() != 88) || !peer.IsReady() || !Participants.Contains(peer.m_uid))
             return;
         Transfer transfer;
         try { transfer = Transfer.Read(pkg); }
@@ -456,8 +435,8 @@ internal static class ChestAuthority
                 var component = ResolveTarget(prefab);
                 bool protectedDestination = component is Container && MaterialPolicies.IsProtected(prefab);
                 bool roleMatches = ValidRequestRole(transfer.DataRevision, component, protectedDestination);
-                float range = DrawerStorage.IsDrawer(component) ? Mathf.Min(peerRange, LimitFor(to)) :
-                    component is Container ? (protectedDestination ? StationRange : Mathf.Min(peerRange, LimitFor(to))) :
+                float range = DrawerStorage.IsDrawer(component) ? LimitFor(to) :
+                    component is Container ? (protectedDestination ? StationRange : LimitFor(to)) :
                     IsStation(component) ? StationRange : 0;
                 if (feeding && (transfer.FeedOperator == 0 || !PovStations.NetworkFeed(actor,from,target)) || !roleMatches || actor == null || target == null || !(range > 0 && (target.GetPosition() - actor.GetPosition()).sqrMagnitude <= range * range))
                 {
@@ -555,15 +534,6 @@ internal static class ChestAuthority
 
     internal static void Tick()
     {
-        if (rangeDirty)
-        {
-            rangeDirty = false;
-            if (ZNet.instance && Connections.Count > 0)
-            {
-                if (ZNet.instance.IsServer()) BroadcastRange(ZNet.GetUID(), ChestCatalog.Range);
-                else ZNet.instance.GetServerPeer()?.m_rpc.Invoke(Hello, ChestCatalog.Range);
-            }
-        }
         var attempt = pending;
         if (attempt == null) return;
         if (!ZNet.instance || Time.realtimeSinceStartup >= attempt.Deadline ||
@@ -578,7 +548,7 @@ internal static class ChestAuthority
         {
             var claim = pair.Value;
             var zdo = State(claim.Target);
-            if (zdo == null || zdo.m_uid != pair.Key || (claim.Remote && !PeerRanges.ContainsKey(claim.Owner)))
+            if (zdo == null || zdo.m_uid != pair.Key || (claim.Remote && !Participants.Contains(claim.Owner)))
             {
                 Complete(false);
                 return;
@@ -658,7 +628,7 @@ internal static class ChestAuthority
             source = claim.Owner;
         }
         var player = Player.m_localPlayer;
-        if (!player || !CanUse(target, player.transform.position, player.GetPlayerID(), source)) return false;
+        if (!player || !CanUse(target, player.transform.position, player.GetPlayerID(), source, executing?.RepairAnvil)) return false;
         return Refresh(target);
     }
 
@@ -864,18 +834,17 @@ internal static class ChestAuthority
             attempt.Finished = null;
             attempt.Player = null;
             attempt.Machine = null;
+            attempt.RepairAnvil = null;
         }
     }
 
     internal static void Reset()
     {
         foreach (var peer in Connections) Unregister(peer);
-        if (Connections.Count > 0) Plugin.SearchRange.SettingChanged -= RangeChanged;
         Connections.Clear();
-        PeerRanges.Clear();
+        Participants.Clear();
         Unverified.Clear();
         Validating.Clear();
-        rangeDirty = false;
         Complete(false);
     }
 }

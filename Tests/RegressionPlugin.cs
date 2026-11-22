@@ -18,10 +18,19 @@ public sealed class RegressionPlugin : BaseUnityPlugin
     private readonly List<UnityEngine.Object> fixtures = new();
     private int passed;
 
-    private void Awake() => StationHoverChecks.PrepareClient();
+    private void Awake()
+    {
+        StationHoverChecks.PrepareClient();
+        if (ServerRangeSession.Requested) Utils.SetSaveDataPath(System.IO.Path.Combine(Paths.GameRootPath, "savedata"));
+    }
 
     private IEnumerator Start()
     {
+        if (ServerRangeSession.Requested)
+        {
+            yield return ServerRangeSession.Run(message => Logger.LogInfo(message));
+            yield break;
+        }
         if (StationHoverChecks.ClientRequested)
         {
             yield return StationHoverChecks.RunClient(message => Logger.LogInfo(message));

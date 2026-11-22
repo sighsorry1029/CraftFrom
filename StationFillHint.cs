@@ -16,7 +16,7 @@ internal static class StationFillHint
 
     internal static string Append(Component station, bool fuel, string original)
     {
-        if (string.IsNullOrEmpty(original) || !Plugin.HoverPatchesReady || !Plugin.BuildingAndProductionEnabled.Value || Plugin.FillAllKey == null ||
+        if (string.IsNullOrEmpty(original) || !Plugin.HoverPatchesReady || Plugin.FillAllKey == null ||
             Plugin.FillAllKey.Value.MainKey == KeyCode.None) return original;
         try
         {

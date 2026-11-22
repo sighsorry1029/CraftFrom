@@ -90,7 +90,7 @@ internal static partial class StationHoverChecks
         if (!WorldReady()) { log("CFC_HOVER_FAIL world is not ready"); yield break; }
         var cases = new (string Name, Action<Fixture> Test)[]
         {
-            (nameof(BuildingProductionSwitchAndRadius), BuildingProductionSwitchAndRadius),
+            (nameof(InventoryOnlyRadius), InventoryOnlyRadius),
             (nameof(CountsAndCapacity), CountsAndCapacity),
             (nameof(BlockedStatesHaveNoNext), BlockedStatesHaveNoNext),
             (nameof(ReadOnlyAndUnverifiedReplica), ReadOnlyAndUnverifiedReplica),
@@ -124,33 +124,63 @@ internal static partial class StationHoverChecks
     private static bool WorldReady() => Game.instance && ZNet.instance && ZNetScene.instance && ObjectDB.instance &&
         ZNetScene.instance.GetPrefab("piece_chest_wood") && Game.instance.GetPlayerProfile() != null;
 
-    private static void BuildingProductionSwitchAndRadius(Fixture f)
+    private static void InventoryOnlyRadius(Fixture f)
     {
         Plugin.SearchRange.Value = 100;
         var chest = f.Chest(f.Player.transform.position + Vector3.right * 75);
         var wood = ObjectDB.instance.GetItemPrefab("Wood").GetComponent<ItemDrop>();
-        f.Add(chest.GetInventory(), wood, 4, 0, 0);
-        var station = f.Smelter();
+        var hammer = ObjectDB.instance.GetItemPrefab("Hammer").GetComponent<ItemDrop>();
         var piece = ZNetScene.instance.GetPrefab("piece_workbench").GetComponent<Piece>();
-        Plugin.BuildingAndProductionEnabled.Value = false;
-        Check(!BuildingExecution.Handles(f.Player, piece) && !ProductionExecution.Available(station) &&
-            API.GetStationInputs(station) == null && API.CountStationFuel(station) == -1, "Switch did not release building and production");
-        Check(API.IsMaterialServiceAvailable(f.Player) && API.GetAvailableMaterialCount(f.Player, wood.name, null) == 4,
-            "Disabling building and facilities also disabled long-range material queries");
+        var row = piece.m_resources.First(r => r.m_resItem == wood);
+        f.Add(f.Bag, wood, 2, 0, 0);
+        f.Add(f.Bag, hammer, 1, 1, 0);
+        f.Add(chest.GetInventory(), wood, 4, 0, 0);
+        var carrier = f.Bag.GetAllItems().Single(i => i.m_dropPrefab == hammer.gameObject);
+        var contents = new Inventory("test carrier", null, 1, 1);
+        f.Add(contents, wood, 3, 0, 0);
+        using var provider = API.RegisterCarriedMaterialSource("CFC.Tests.Radius", _ => carrier, (_, __) => contents,
+            (_, __, inventory) => inventory == contents, (_, __, ___) => { });
+
+        int Available() => API.GetAvailableMaterialCount(f.Player, wood.name, null);
+        Check(Available() == 9 && BuildingPlanner.Count(f.Player, row, piece) == 9, "100m did not include the distant chest and carrier");
         Plugin.SearchRange.Value = 40;
-        Check(API.GetAvailableMaterialCount(f.Player, wood.name, null) == 0, "Reduced search radius retained distant stock");
-        Plugin.SearchRange.Value = 100;
+        Check(Available() == 5, "40m included distant stock or lost the carried source");
+        Plugin.SearchRange.Value = 0;
+        Check(Available() == 2 && BuildingPlanner.Count(f.Player, row, piece) == 2 &&
+            API.GetAvailableMaterialUnits(f.Player, new[] { wood.name }, new[] { 3 }, 1, null) == 0,
+            "Zero range included external stock in building or API availability");
+        var recipe = ScriptableObject.CreateInstance<Recipe>();
+        try
+        {
+            recipe.m_item = hammer;
+            recipe.m_resources = new[] { new Piece.Requirement { m_resItem = wood, m_amount = 3, m_amountPerLevel = 3 } };
+            foreach (int quality in new[] { 1, 2 })
+                Check(API.TryGetRecipeRequirement(f.Player, recipe, quality == 1 ? null : carrier, quality, 1, 0,
+                    out int available, out int needed, out _) && available == 2 && needed == 3 &&
+                    RecipePlanner.Preview(f.Player, recipe, quality, 1, quality == 1 ? null : carrier) == null,
+                    "Craft or upgrade preview used external stock at zero range");
+        }
+        finally { UnityEngine.Object.Destroy(recipe); }
         int paid = 0;
         using (API.RequestMaterialUse(f.Player, new[] { wood.name }, new[] { 2 }, 1, null, () => true,
             (_, receipt) => receipt(), _ => { }, (count, status) => paid = status == "committed" ? count : -1))
-        {
             MaterialOperations.Update();
-            Check(paid == 1 && chest.GetInventory().CountItems(wood.m_itemData.m_shared.m_name) == 2,
-                "Material API did not commit exactly once from 75m with building and production disabled");
-        }
-        Plugin.BuildingAndProductionEnabled.Value = true;
-        Check(BuildingExecution.Handles(f.Player, piece) && ProductionExecution.Available(station),
-            "Re-enabling the switch did not restore both features");
+        Check(paid == 1 && Available() == 0 && BuildingPlanner.Count(f.Player, row, piece) == 0,
+            "Inventory-only payment or display did not reflect the actual debit");
+
+        var rack = f.Cooking();
+        rack.m_requireFire = false;
+        var food = rack.m_conversion.First(c => c?.m_from && c.m_to).m_from;
+        f.Add(f.Bag, food, 1, 0, 0);
+        f.Add(f.Near.GetInventory(), food, 2, 0, 0);
+        ProductionWorkflow.PressBulkFood(rack, f.Player);
+        Check(State(rack).GetString("slot0") == food.name && State(rack).GetString("slot1") == "" &&
+            f.Near.GetInventory().CountItems(food.m_itemData.m_shared.m_name) == 2, "Bulk input at zero borrowed a second item");
+
+        Plugin.SearchRange.Value = 100;
+        Check(Available() == 7 && BuildingPlanner.Count(f.Player, row, piece) == 7 &&
+            chest.GetInventory().CountItems(wood.m_itemData.m_shared.m_name) == 4 &&
+            contents.CountItems(wood.m_itemData.m_shared.m_name) == 3, "External inventories changed at zero or failed to return at 100m");
     }
 
     private static void CountsAndCapacity(Fixture f)
@@ -215,9 +245,9 @@ internal static partial class StationHoverChecks
         State(cooking).Set("slot0", cooking.m_conversion.First(c => c.m_from == input).m_to.name);
         NoNext(API.GetStationHoverPreview(cooking, false, false), "collect");
         State(cooking).Set("slot0", "");
-        Plugin.BuildingAndProductionEnabled.Value = false;
-        NoNext(API.GetStationHoverPreview(cooking, false, false), "unsupported");
-        Plugin.BuildingAndProductionEnabled.Value = true;
+        Plugin.SearchRange.Value = 0;
+        Check(API.GetStationHoverPreview(cooking, false, false).Available.Single() == 2, "Zero range hid the backpack preview");
+        Plugin.SearchRange.Value = 20;
         var pending = AccessTools.DeclaredField(typeof(ProductionExecution), "pending");
         object previous = pending.GetValue(null);
         try
@@ -675,9 +705,8 @@ internal static partial class StationHoverChecks
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
         Check(!fire.GetHoverText().Contains(configured), "An unbound fill shortcut still advertised the previous action");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.LeftShift);
-        Plugin.BuildingAndProductionEnabled.Value = false;
-        Check(!fire.GetHoverText().Contains(line), "Disabled production still advertised its fill action");
-        Plugin.BuildingAndProductionEnabled.Value = true;
+        Plugin.SearchRange.Value = 0;
+        Check(fire.GetHoverText().Contains(line), "Inventory-only mode hid the fill action");
         Check(StationHoverRouting.AllowStandalone(fire, true), "FineDining's unsupported Fireplace target suppressed standalone fuel icons");
     }
 
@@ -720,10 +749,10 @@ internal static partial class StationHoverChecks
         Check(!StationHoverUi.Visible, "Zero configured rows did not hide standalone hints");
         Plugin.HoverRows.Value = rows;
         StationHoverUi.Show(Hud.instance, ready);
-        Plugin.BuildingAndProductionEnabled.Value = false;
+        Plugin.HoverStandaloneEnabled.Value = false;
         StationHoverUi.Refresh(Hud.instance, f.Player);
         Check(!StationHoverUi.Visible, "Unavailable API left stale standalone rows visible");
-        Plugin.BuildingAndProductionEnabled.Value = true;
+        Plugin.HoverStandaloneEnabled.Value = true;
         Check(StationHoverUi.Show(Hud.instance, ready), "Renderer did not recover after a temporary unavailable state");
         StationHoverUi.Reset();
         Check(!StationHoverUi.Root && !StationHoverUi.Visible, "Renderer reset retained its root/state");
@@ -954,7 +983,6 @@ internal static partial class StationHoverChecks
         private readonly bool previousHudEnabled = MessageHud.instance && MessageHud.instance.enabled;
         private readonly Vector3 previousReference = ZNet.instance.GetReferencePosition();
         private readonly float previousRange = Plugin.SearchRange.Value;
-        private readonly bool previousProduction = Plugin.BuildingAndProductionEnabled.Value;
         private readonly bool previousStandalone = Plugin.HoverStandaloneEnabled.Value;
         private readonly int previousRows = Plugin.HoverRows.Value;
         private readonly float previousScale = Plugin.HoverScale.Value;
@@ -971,7 +999,7 @@ internal static partial class StationHoverChecks
         internal void Initialize()
         {
             ZNetScene.instance.enabled = false;
-            Plugin.SearchRange.Value = 20f; Plugin.BuildingAndProductionEnabled.Value = true;
+            Plugin.SearchRange.Value = 20f;
             Plugin.HoverStandaloneEnabled.Value = true; Plugin.HoverRows.Value = 2; Plugin.HoverScale.Value = 1f;
             Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
             Player = Spawn(Game.instance.m_playerPrefab, point).GetComponent<Player>();
@@ -1089,7 +1117,7 @@ internal static partial class StationHoverChecks
                 Hud.instance.m_crosshair.gameObject.SetActive(oldCrosshairActive);
                 SetHudVisible(Hud.instance, oldHudVisible);
             }
-            Plugin.SearchRange.Value = previousRange; Plugin.BuildingAndProductionEnabled.Value = previousProduction;
+            Plugin.SearchRange.Value = previousRange;
             Plugin.HoverStandaloneEnabled.Value = previousStandalone; Plugin.HoverRows.Value = previousRows;
             Plugin.HoverScale.Value = previousScale; Plugin.FillAllKey.Value = previousShortcut;
             ChestCatalog.Invalidate();

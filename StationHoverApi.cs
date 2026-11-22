@@ -37,7 +37,7 @@ public static partial class API
     // Separate from the existing station/material contracts; callers can keep
     // using those APIs unchanged when this optional display contract is absent.
     public static int HoverContractVersion => 1;
-    public static bool IsStationFillAllRequested() => Plugin.BuildingAndProductionEnabled?.Value == true && ProductionExecution.FillAllRequested();
+    public static bool IsStationFillAllRequested() => ProductionExecution.FillAllRequested();
     public static StationHoverPreview GetStationHoverPreview(Component station, bool fuel, bool fillAll)
         => StationHoverQueries.Get(station, fuel, fillAll);
 }
@@ -74,11 +74,6 @@ internal static class StationHoverQueries
     internal static StationHoverPreview Get(Component station, bool fuel, bool fillAll)
     {
         if (!station || !ProductionPlanner.Supports(station, fuel)) return Empty("unsupported", fillAll);
-        if (Plugin.BuildingAndProductionEnabled?.Value == false)
-        {
-            using (ChestAuthority.ReadOnlyQuery())
-                return Empty(ChestAuthority.RequiresProof(station) ? "unavailable" : "unsupported", fillAll);
-        }
         var player = Player.m_localPlayer;
         if (!player || player.IsDead() || player.IsTeleporting() || !ProductionExecution.Available(station))
             return Empty("unavailable", fillAll);

@@ -93,6 +93,7 @@ internal static class PovRunes
     internal static bool Special(Container chest) => PathOfValheiman.Present && chest && (isAnvil?.Invoke(chest) == true || isVault?.Invoke(chest) == true ||
         !Installed && Utils.GetPrefabName(chest.gameObject) is "PT_RunicAnvil" or "PT_RunicAnvilCache" or "PT_RuneVault" or "PT_RuneVaultRecovery");
     internal static bool AtTable(Player p) => Installed && PathOfValheiman.Active && p && table(p);
+    internal static bool IsAnvil(Container c) => Installed && c && isAnvil(c);
     internal static bool Open(Container c) => c && open(c);
     internal static bool Access(Container c, UnityEngine.Vector3 position, long actor, float range)
     {
@@ -121,7 +122,7 @@ internal static class PovRunes
 
     internal static IEnumerable<ExtraInventory> Nearby(Player p, Container at = null)
     {
-        if (!Installed || !PathOfValheiman.Active || !p || (!at && !AtTable(p))) yield break;
+        if (!Installed || !PathOfValheiman.Active || !p || !(ChestCatalog.Range > 0f) || (!at && !AtTable(p))) yield break;
         var candidates = at ? around(p, at).ToArray() : anvils(p).Concat(vaults(p)).Distinct().ToArray();
         foreach (var c in candidates)
         {

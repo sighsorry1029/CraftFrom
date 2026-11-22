@@ -146,6 +146,17 @@ internal static class PovChecks
                 long expected = (long)int.MaxValue + 10 - 2L * repairCost;
                 Check(av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected, "Direct anvil repair charged an incorrect amount");
                 equipment.m_durability = 1;
+                float radius = Plugin.SearchRange.Value;
+                try
+                {
+                    Plugin.SearchRange.Value = 0;
+                    f.Add(f.Bag, "PT_AzuriteDust", repairCost);
+                    Check((bool)direct.Invoke(null, args) && equipment.m_durability == equipment.GetMaxDurability() &&
+                        av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected,
+                        "Inventory-only direct repair failed or spent stored dust");
+                }
+                finally { Plugin.SearchRange.Value = radius; }
+                equipment.m_durability = 1;
                 int callbacks = 0;
                 bool repaired = true;
                 void Report(bool value) { callbacks++; repaired = value; }

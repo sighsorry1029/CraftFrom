@@ -77,7 +77,7 @@ internal static class CookingCollection
 
     internal static bool CanBatch(CookingStation station, bool recheck = false)
     {
-        if (!station || !Plugin.CollectionPatchesReady || !Plugin.BuildingAndProductionEnabled.Value) return false;
+        if (!station || !Plugin.CollectionPatchesReady) return false;
         if (!recheck && UnityEngine.Time.unscaledTime < nextContractCheck) return contract;
         nextContractCheck = UnityEngine.Time.unscaledTime + 1f;
         try
@@ -205,7 +205,7 @@ internal static class CookingCollection
         ReferenceEquals(State(batch.Station), batch.State) && batch.State.IsOwner() && ChestAuthority.Ready(batch.Station);
 
     private static bool Valid(Batch batch) => !batch.Cancelled && batch.Player && batch.Player == Player.m_localPlayer &&
-        !batch.Player.IsDead() && !batch.Player.IsTeleporting() && Plugin.BuildingAndProductionEnabled.Value && HasAuthority(batch);
+        !batch.Player.IsDead() && !batch.Player.IsTeleporting() && HasAuthority(batch);
 
     private static bool ValidTarget(Batch batch)
     {

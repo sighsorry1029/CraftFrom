@@ -194,7 +194,7 @@ internal static class PovRepair
                 catch (Exception error) when (completed != null)
                 { Plugin.Log.LogWarning($"Selected runic repair interrupted. {error.GetBaseException().Message}"); }
                 finally { completed?.Invoke(target.m_durability > before && repairedHere); }
-            }, inventories: plan.Debits.Select(d => d.Inventory));
+            }, inventories: plan.Debits.Select(d => d.Inventory), repairAnvil: at);
 
             void Apply(bool granted)
             {

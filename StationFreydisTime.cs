@@ -44,7 +44,7 @@ internal static class StationFreydisTime
     private static void AfterHover(Behaviour __instance, ZNetView ___m_nview, float ___m_secPerUnit, int ___m_maxLevel,
         ref string __result)
     {
-        if (failed || string.IsNullOrEmpty(__result) || !Plugin.HoverPatchesReady || Plugin.BuildingAndProductionEnabled?.Value != true ||
+        if (failed || string.IsNullOrEmpty(__result) || !Plugin.HoverPatchesReady ||
             Plugin.HoverStandaloneEnabled?.Value != true || !StationHoverRouting.AllowStandaloneTime()) return;
         try
         {

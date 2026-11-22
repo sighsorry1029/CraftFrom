@@ -37,7 +37,7 @@ internal static class ChestCatalog
 
     internal static long Revision { get; private set; }
     internal static long OrderingRevision { get; private set; }
-    internal static float Range => Plugin.SearchRange.Value;
+    internal static float Range => Plugin.ActiveSearchRange;
 
     private sealed class Entry
     {
@@ -116,6 +116,7 @@ internal static class ChestCatalog
             Watched[shown].m_onChanged -= ContentsChanged;
             Watched.RemoveAt(shown);
             Current.RemoveAt(shown);
+            ++queryGeneration;
             Invalidate();
         }
     }
@@ -245,9 +246,6 @@ internal static class ChestCatalog
     internal static IReadOnlyList<Container> Nearby(Player player)
     {
         if (!player) return Array.Empty<Container>();
-        CarriedContainers.Read(player);
-        CarriedMaterialProviders.Refresh(player);
-        DrawerStorage.Nearby(player);
         var inventory = player.GetInventory();
         if (!ReferenceEquals(playerInventory, inventory))
         {
@@ -256,13 +254,30 @@ internal static class ChestCatalog
             if (inventory != null) inventory.m_onChanged += ContentsChanged;
             Invalidate();
         }
+        float range = Range;
+        if (lastRange != range)
+        {
+            lastRange = range;
+            Invalidate(); // A carrier or rune ledger can be the only source that changed eligibility.
+        }
+        if (!(range > 0f))
+        {
+            if (Current.Count != 0)
+            {
+                UnwatchChests();
+                Current.Clear();
+                ++queryGeneration;
+            }
+            return Current;
+        }
+        CarriedContainers.Read(player);
+        CarriedMaterialProviders.Refresh(player);
+        DrawerStorage.Nearby(player);
         long playerId = player.GetPlayerID();
         var position = player.transform.position;
-        float range = Range;
         float now = Time.unscaledTime;
-        if (playerId == lastPlayerId && range == lastRange && now < refreshAt && (position - lastPosition).sqrMagnitude < 0.0625f) return Current;
+        if (playerId == lastPlayerId && now < refreshAt && (position - lastPosition).sqrMagnitude < 0.0625f) return Current;
         lastPlayerId = playerId;
-        lastRange = range;
         lastPosition = position;
         refreshAt = now + RefreshSeconds;
 

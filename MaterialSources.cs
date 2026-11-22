@@ -45,6 +45,7 @@ internal static class MaterialSources
         var visited = new HashSet<Inventory>();
         var backpack = player.GetInventory();
         if (backpack != null && visited.Add(backpack)) yield return (backpack, null);
+        if (!(ChestCatalog.Range > 0f)) yield break;
         foreach (var carried in CarriedContainers.Read(player))
             if (visited.Add(carried.Inventory)) yield return (carried.Inventory, null);
         foreach (var inventory in CarriedMaterialProviders.Read(player))
@@ -71,14 +72,18 @@ internal static class MaterialSources
             if (source.Inventory != null && visited.Add(source.Inventory)) yield return (source.Inventory, source.Chest);
     }
 
-    internal static bool Ready(Inventory inventory, Container chest) =>
-        chest ? ChestAuthority.Ready(chest) : Find(inventory)?.Ready() ?? true;
+    internal static bool Ready(Inventory inventory, Container chest)
+    {
+        if (chest) return ChestAuthority.Ready(chest);
+        var source = Find(inventory);
+        return source == null || (ChestCatalog.Range > 0f && source.Ready());
+    }
 
     internal static bool Remove(Inventory inventory, ItemDrop.ItemData item, int amount)
     {
         var source = Find(inventory);
         if (PathOfValheiman.Locked(item)) return false;
-        if (source != null && (!source.Ready() || !source.BeforeRemove(item))) return false;
+        if (source != null && (!(ChestCatalog.Range > 0f) || !source.Ready() || !source.BeforeRemove(item))) return false;
         if (source != null) source.Mutating = true;
         try
         {

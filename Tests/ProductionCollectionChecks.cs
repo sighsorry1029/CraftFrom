@@ -35,7 +35,12 @@ internal static partial class ProductionWorkflow
     private static void CollectionCases(Fixture f)
     {
         f.Case(nameof(NativeSinglePickup), () => NativeSinglePickup(f));
-        f.Case(nameof(ModifierCollectsFinishedOnly), () => ModifierCollectsFinishedOnly(f));
+        f.Case(nameof(ModifierCollectsFinishedOnly), () =>
+        {
+            float previous = Plugin.SearchRange.Value;
+            try { ModifierCollectsFinishedOnly(f); }
+            finally { Plugin.SearchRange.Value = previous; }
+        });
         f.Case(nameof(DeferredCollectionUsesOriginalSlots), () => DeferredCollectionUsesOriginalSlots(f));
         f.Case(nameof(InterruptedCookingDropReceipt), () => InterruptedCookingDropReceipt(f));
         if (f.FineDining) f.Case(nameof(FineDiningManualAndAutoPickup), () => FineDiningManualAndAutoPickup(f));
@@ -135,6 +140,7 @@ internal static partial class ProductionWorkflow
             Check(drops().Length == 0 && State(station).GetFloat(ZDOVars.s_fuel) == 1f && Filled(station) == 3,
                 "Fuel switch consumed a cooking output or failed to accept its fuel");
             var bag = CollectionStock(f.Bag); var box = CollectionStock(f.Box);
+            Plugin.SearchRange.Value = 0;
             var text = station.m_addFoodSwitch.GetHoverText();
             Check(text.Contains("(2)") && !station.m_addFuelSwitch.GetHoverText().Contains("(2)"),
                 "Food and fuel switches advertised the same collection action: " + text);

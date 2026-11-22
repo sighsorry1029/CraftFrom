@@ -669,7 +669,7 @@ internal static class MaterialApiChecks
             new[] { typeof(ItemDrop.ItemData), typeof(int), typeof(int), typeof(int), typeof(bool) });
         private static readonly MethodInfo Save = AccessTools.DeclaredMethod(typeof(Container), "Save", Type.EmptyTypes);
         private static readonly FieldInfo KnownMaterials = AccessTools.DeclaredField(typeof(Player), "m_knownMaterial");
-        private static readonly FieldInfo PeerRanges = AccessTools.DeclaredField(typeof(ChestAuthority), "PeerRanges");
+        private static readonly FieldInfo Participants = AccessTools.DeclaredField(typeof(ChestAuthority), "Participants");
         private static readonly FieldInfo Unverified = AccessTools.DeclaredField(typeof(ChestAuthority), "Unverified");
         private static readonly FieldInfo Policies = AccessTools.DeclaredField(typeof(MaterialPolicies), "Policies");
         private readonly Action<string> log;
@@ -680,7 +680,7 @@ internal static class MaterialApiChecks
         private readonly bool oldHudEnabled = MessageHud.instance && MessageHud.instance.enabled;
         private readonly bool oldSceneEnabled = ZNetScene.instance && ZNetScene.instance.enabled;
         private readonly Vector3 oldReferencePosition = ZNet.instance.GetReferencePosition();
-        private readonly Dictionary<long, float> oldRanges = new();
+        private readonly HashSet<long> addedParticipants = new();
         private readonly object previousPolicy;
         private IDisposable policy;
         internal Player Player;
@@ -782,10 +782,7 @@ internal static class MaterialApiChecks
 
         internal void SetUnresponsiveOwner(long uid)
         {
-            var ranges = (Dictionary<long, float>)PeerRanges.GetValue(null);
-            if (ranges.TryGetValue(uid, out var old)) oldRanges.Add(uid, old);
-            else oldRanges.Add(uid, -1f);
-            ranges[uid] = ChestCatalog.Range;
+            if (((HashSet<long>)Participants.GetValue(null)).Add(uid)) addedParticipants.Add(uid);
             SourceState.SetOwner(uid);
             ChestCatalog.Invalidate();
         }
@@ -815,9 +812,7 @@ internal static class MaterialApiChecks
                 try { ZNetScene.instance.Destroy(instance); }
                 catch (Exception error) { log("CFC_MATERIAL_CLEANUP_FAIL " + error); }
             }
-            var ranges = (Dictionary<long, float>)PeerRanges.GetValue(null);
-            foreach (var previous in oldRanges)
-                if (previous.Value < 0) ranges.Remove(previous.Key); else ranges[previous.Key] = previous.Value;
+            ((HashSet<long>)Participants.GetValue(null)).ExceptWith(addedParticipants);
             Player.m_localPlayer = oldPlayer;
             Player.m_localPlayerExists = oldLocalExists;
             ZNet.instance.SetReferencePosition(oldPlayer ? oldPlayer.transform.position : oldReferencePosition);

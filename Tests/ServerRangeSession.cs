@@ -1,0 +1,83 @@
+using System;
+using System.Collections;
+using System.IO;
+using System.Linq;
+using BepInEx;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CraftFrom.Tests;
+
+// Two disposable installations share only the port and the signal that the client saw zero.
+internal static class ServerRangeSession
+{
+    private static string Shared => Directory.GetParent(Paths.GameRootPath)?.FullName;
+    internal static bool Requested => Array.IndexOf(Environment.GetCommandLineArgs(), "-cfc-range-session") >= 0 &&
+        Path.GetFileName(Shared).StartsWith("cfc-sync-", StringComparison.Ordinal) && File.Exists(Path.Combine(Shared, "port"));
+
+    internal static IEnumerator Run(Action<string> log)
+    {
+        string signal = Path.Combine(Shared, "client-saw-zero");
+        bool admin = File.Exists(Path.Combine(Shared, "admin-test"));
+        float deadline = Time.realtimeSinceStartup + 180f;
+        if (Path.GetFileName(Paths.GameRootPath) == "server")
+        {
+            if (Plugin.SearchRange.Value != 0) { log("CFC_SYNC_FAIL server baseline"); yield break; }
+            while (!File.Exists(signal) && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!File.Exists(signal) || !ZNet.instance || !ZNet.instance.IsServer())
+            { log("CFC_SYNC_FAIL server did not see the client ready at zero"); yield break; }
+            if (admin)
+            {
+                while (Plugin.SearchRange.Value != 58 && Time.realtimeSinceStartup < deadline) yield return null;
+                if (Plugin.SearchRange.Value != 58) { log("CFC_SYNC_FAIL admin edit did not reach server"); yield break; }
+                log("CFC_SYNC_ADMIN_EDIT server received 58");
+            }
+            Plugin.SearchRange.Value = 67;
+            log("CFC_SYNC_SERVER_CHANGED 67");
+            yield break;
+        }
+        FejdStartup startup = null;
+        while (!startup && Time.realtimeSinceStartup < deadline)
+        {
+            startup = UnityEngine.Object.FindFirstObjectByType<FejdStartup>();
+            yield return null;
+        }
+        if (!startup || Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3)
+        { log("CFC_SYNC_FAIL client baseline"); yield break; }
+        var profile = new PlayerProfile("cfc_sync_probe", FileHelpers.FileSource.Local);
+        profile.SetName("CFC Sync Probe");
+        profile.Save();
+        Game.SetProfile("cfc_sync_probe", FileHelpers.FileSource.Local);
+        ZNet.SetServer(false, false, false, "", "", null);
+        ZNet.SetServerHost("127.0.0.1", int.Parse(File.ReadAllText(Path.Combine(Shared, "port"))), OnlineBackendType.Steamworks);
+        AccessTools.DeclaredMethod(typeof(FejdStartup), "LoadMainScene").Invoke(startup, null);
+        bool waitedWithLocalRange = false;
+        while ((!Player.m_localPlayer || Plugin.SearchRange.Value != 0) && Time.realtimeSinceStartup < deadline)
+        {
+            if (ZNet.instance && !ZNet.instance.IsServer() && Plugin.SearchRange.Value == 83)
+            {
+                if (ChestCatalog.Range != 0) { log("CFC_SYNC_FAIL external sources before sync"); yield break; }
+                waitedWithLocalRange = true;
+            }
+            yield return null;
+        }
+        if (!Player.m_localPlayer || Plugin.SearchRange.Value != 0 || Plugin.HoverRows.Value != 3)
+        { log("CFC_SYNC_FAIL initial server setting, status=" + ZNet.GetConnectionStatus()); yield break; }
+        log("CFC_SYNC_INITIAL range=0 rows=3 preSyncObserved=" + waitedWithLocalRange);
+        var lockTag = Plugin.SearchRange.Description.Tags.First(t => t.GetType().Namespace == "ServerSync" &&
+            t.GetType().Name == "ConfigurationManagerAttributes");
+        if (!Equals(AccessTools.Field(lockTag.GetType(), "ReadOnly").GetValue(lockTag), !admin))
+        { log("CFC_SYNC_FAIL client range editor lock does not match server permission"); yield break; }
+        if (!File.ReadAllLines(Plugin.SearchRange.ConfigFile.ConfigFilePath).Contains("SearchRange = 83"))
+        { log("CFC_SYNC_FAIL server sync overwrote personal config file"); yield break; }
+        File.WriteAllText(signal, "0");
+        if (admin) Plugin.SearchRange.Value = 58;
+        while (ChestCatalog.Range != 67 && Time.realtimeSinceStartup < deadline) yield return null;
+        if (ChestCatalog.Range != 67 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL live update"); yield break; }
+        Game.instance.Logout(save: false);
+        while (Plugin.SearchRange.Value != 83 && Time.realtimeSinceStartup < deadline) yield return null;
+        if (Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL disconnect restore"); yield break; }
+        log("CFC_SYNC_SESSION_PASS server 0 -> 67, local 83 restored, client rows 3, admin=" + admin);
+        Application.Quit();
+    }
+}

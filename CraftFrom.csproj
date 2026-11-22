@@ -12,6 +12,11 @@
     <GamePluginPath Condition="'$(GamePluginPath)' == ''">$(GamePath)\BepInEx\plugins</GamePluginPath>
   </PropertyGroup>
   <ItemGroup>
+    <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
+         Vendored DLL SHA-256 b4dd786997f4e90d770f09ef3e9d64154754fe7e8edfb4841795751895b35846. -->
+    <EmbeddedResource Include="Libs\ServerSync.LICENSE.txt" LogicalName="CraftFrom.ServerSync.LICENSE.txt" />
+    <Reference Include="ServerSync" HintPath="Libs\ServerSync.dll" Private="false" />
+    <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.44.1" PrivateAssets="all" />
     <Reference Include="System.Numerics" />
     <Compile Remove="Tests/**/*.cs" />
     <Reference Include="$(CorePath)\BepInEx.dll;$(CorePath)\0Harmony.dll" Private="false" />
@@ -19,7 +24,7 @@
     <Reference Include="$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll;$(ManagedPath)\UnityEngine.UI.dll;$(ManagedPath)\UnityEngine.UIModule.dll;$(ManagedPath)\Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="$(ManagedPath)\UnityEngine.TextRenderingModule.dll;$(ManagedPath)\UnityEngine.PhysicsModule.dll" Private="false" />
   </ItemGroup>
-  <Target Name="DeployPlugin" AfterTargets="Build" Condition="'$(DeployToGame)' == 'true' and '$(Configuration)' == 'Debug'">
+  <Target Name="DeployPlugin" AfterTargets="MergeCraftFrom" Condition="'$(DeployToGame)' == 'true' and '$(Configuration)' == 'Debug'">
     <MakeDir Directories="$(GamePluginPath)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginPath)" />
   </Target>

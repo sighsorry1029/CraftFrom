@@ -91,7 +91,7 @@ internal static class BuildingDisplay
             if (!player || !__instance.isActiveAndEnabled || !player.InPlaceMode()) return;
             try
             {
-                bool enabled = Plugin.BuildingReady && Plugin.BuildingAndProductionEnabled.Value;
+                bool enabled = Plugin.BuildingReady;
                 bool changed = !ReferenceEquals(buttonUi, __instance) || !ReferenceEquals(buttonPlayer, player) || buttonsEnabled != enabled;
                 if (!enabled && !buttonsEnabled) return;
                 if (enabled)
@@ -126,12 +126,6 @@ internal static class BuildingDisplay
             if (!Plugin.BuildingReady || player != Player.m_localPlayer || !player) return;
             try
             {
-                if (!Plugin.BuildingAndProductionEnabled.Value)
-                {
-                    if (listedRevision != -1) updateAllBuildStatuses = true;
-                    listedRevision = -1;
-                    return;
-                }
                 using (ChestAuthority.ReadOnlyQuery()) ChestCatalog.Nearby(player, player);
                 if (listedRevision == ChestCatalog.Revision || Time.unscaledTime < nextRefresh) return;
                 listedRevision = ChestCatalog.Revision;

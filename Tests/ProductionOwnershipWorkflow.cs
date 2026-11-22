@@ -19,8 +19,8 @@ namespace CraftFrom.Tests;
 internal static class ProductionOwnershipWorkflow
 {
     private const string IsolatedFolder = "cfc-native-1811a1283c5f4280bbf426b5f45694b2";
-    private const string Hello = "sighsorry.CraftFrom.Range6";
-    private const string Capability = "sighsorry.CraftFrom.PeerRange6";
+    private const string Hello = "sighsorry.CraftFrom.Sharing7";
+    private const string Capability = "sighsorry.CraftFrom.PeerSharing7";
     private const string Exchange = "sighsorry.CraftFrom.Ownership4";
     private static readonly MethodInfo SaveContainer = AccessTools.DeclaredMethod(typeof(Container), "Save");
     private static readonly MethodInfo AddOre = AccessTools.DeclaredMethod(typeof(Smelter), "OnAddOre");
@@ -39,7 +39,7 @@ internal static class ProductionOwnershipWorkflow
         internal ZDO Actor;
         internal long Nonce;
         internal ZDOID Wanted, Facility;
-        internal readonly Dictionary<long, float> Ranges = new();
+        internal readonly HashSet<long> Participants = new();
         internal readonly List<ChestAuthority.Transfer> Replies = new();
         internal readonly List<ChestAuthority.Transfer> Requests = new();
     }
@@ -86,7 +86,10 @@ internal static class ProductionOwnershipWorkflow
         endpoint.Actor.Set(ZDOVars.s_playerID, endpoint.Peer.m_playerID);
         endpoint.Actor.SetOwner(uid);
         endpoint.Peer.m_characterID = endpoint.Actor.m_uid;
-        endpoint.Client.Register<long, float>(Capability, (rpc, target, range) => endpoint.Ranges[target] = range);
+        endpoint.Client.Register<long, bool>(Capability, (rpc, target, present) =>
+        {
+            if (present) endpoint.Participants.Add(target); else endpoint.Participants.Remove(target);
+        });
         endpoint.Client.Register<long, long, ZPackage>(Exchange, (rpc, from, to, packet) =>
         {
             Check(from == ZNet.GetUID() && to == uid, "Exchange peer identity was not authenticated");
@@ -141,29 +144,10 @@ internal static class ProductionOwnershipWorkflow
             endpoints.Add(Connect(listener, 0, position + Vector3.right * 4.75f));
             endpoints.Add(Connect(listener, 1, position + Vector3.forward));
             var peers = endpoints.ToArray();
-            foreach (var endpoint in peers) endpoint.Client.Invoke(Hello, 10f);
-            Pump(peers, () => peers.All(e => e.Ranges.ContainsKey(server) && peers.All(p => e.Ranges.ContainsKey(p.Peer.m_uid))),
-                "two Range6 capability handshakes");
-            log("CFC_PRODUCTION_OWNERSHIP_HANDSHAKE two localhost TCP ZRpc connections, current Range6/Ownership4 protocol");
-
-            if (rangeOnly)
-            {
-                foreach (float range in new[] { 100f, 40f, 10f })
-                {
-                    peers[0].Client.Invoke(Hello, range);
-                    Pump(peers, () => peers.All(e => e.Ranges[peers[0].Peer.m_uid] == range), "live peer range change");
-                }
-                float previous = Plugin.SearchRange.Value;
-                try
-                {
-                    Plugin.SearchRange.Value = 100;
-                    ChestAuthority.Tick();
-                    Pump(peers, () => peers.All(e => e.Ranges[server] == 100f), "live server range change");
-                }
-                finally { Plugin.SearchRange.Value = previous; ChestAuthority.Tick(); }
-                log("CFC_RANGE_PASS two TCP peers observed 100/40/10 metre changes and the server's 100 metre cap");
-                return;
-            }
+            foreach (var endpoint in peers) endpoint.Client.Invoke(Hello);
+            Pump(peers, () => peers.All(e => e.Participants.Contains(server) && peers.All(p => e.Participants.Contains(p.Peer.m_uid))),
+                "two Sharing7 capability handshakes");
+            log("CFC_PRODUCTION_OWNERSHIP_HANDSHAKE two localhost TCP ZRpc connections, current Sharing7/Ownership4 protocol");
 
             var chestObject = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("piece_chest_wood"), position, Quaternion.identity);
             targets.Add(chestObject);
@@ -176,6 +160,36 @@ internal static class ProductionOwnershipWorkflow
             string woodName = wood.GetComponent<ItemDrop>().m_itemData.m_shared.m_name;
             Check(chest.GetInventory().AddItem(wood, 3), "Unable to seed chest inventory");
             byte[] stock = chestState.GetByteArray(ZDOVars.s_items).ToArray();
+            if (rangeOnly)
+            {
+                float previous = Plugin.SearchRange.Value;
+                try
+                {
+                    Plugin.SearchRange.Value = 0;
+                    var requester = peers[0];
+                    requester.Wanted = chestState.m_uid;
+                    requester.Nonce += 10;
+                    ushort generation = chestState.OwnerRevision;
+                    requester.Client.Invoke(Exchange, requester.Peer.m_uid, server, new ChestAuthority.Transfer
+                    {
+                        Nonce = requester.Nonce, Chest = requester.Wanted, Character = requester.Actor.m_uid,
+                        Generation = generation, Expiry = ZNet.instance.GetTimeSeconds() + 5
+                    }.Write());
+                    Pump(peers, () => requester.Replies.Count == 1, "inventory-only chest denial");
+                    Check(!requester.Replies[0].Granted && chestState.IsOwner() && chestState.OwnerRevision == generation,
+                        "A peer acquired an ordinary chest at zero range");
+                    ProtectedDestinationPolicy(peers, position, targets, log);
+                    var facility = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("smelter"), position, Quaternion.identity);
+                    targets.Add(facility);
+                    Race(peers, facility.GetComponent<ZNetView>().GetZDO());
+                    Plugin.SearchRange.Value = 100;
+                    Race(peers, chestState);
+                    Check(stock.SequenceEqual(chestState.GetByteArray(ZDOVars.s_items)), "Range changes mutated chest stock");
+                }
+                finally { Plugin.SearchRange.Value = previous; }
+                log("CFC_RANGE_PASS zero denied the chest, preserved protected deposits and facilities, then 100 allowed one chest owner without reconnect");
+                return;
+            }
             if (pov)
             {
                 var special = UnityEngine.Object.Instantiate(ZNetScene.instance.GetPrefab("PT_RunicAnvil"),position,Quaternion.identity);
@@ -376,9 +390,12 @@ internal static class ProductionOwnershipWorkflow
             Check(paid.Length == 2 && paid.All(i => Utils.GetPrefabName(i.gameObject) == recipe.m_to.name) &&
                 state.GetString("slot0") == "" && state.GetString("slot1") == "", "Winning cooking owner did not pay exactly two world outputs");
             SendGrant(owner, request, generation, revision, digest);
-            owner.Client.Invoke(Hello, 11f);
-            Pump(peers, () => { ChestAuthority.Tick(); return owner.Ranges.TryGetValue(owner.Peer.m_uid, out float range) && range == 11f; },
-                "ordered range acknowledgement following the replayed cooking grant");
+            const string fence = "CFC.Tests.CollectionFence";
+            bool received = false;
+            owner.Peer.m_rpc.Register(fence, rpc => rpc.Invoke(fence));
+            owner.Client.Register(fence, rpc => received = true);
+            owner.Client.Invoke(fence);
+            Pump(peers, () => { ChestAuthority.Tick(); return received; }, "ordered acknowledgement after replayed cooking grant");
             var finalStock = new ZPackage(); player.GetInventory().Save(finalStock);
             Check(initial.Count(i => i && !before.Contains(i)) == 2 && stock.GetArray().SequenceEqual(finalStock.GetArray()),
                 "Replayed grant or stale old-owner callback duplicated an output or changed backpack stock");

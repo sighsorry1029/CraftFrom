@@ -115,7 +115,7 @@ internal static partial class StationHoverChecks
                 "Smelter countdown did not follow the native queue count: " + hover);
         });
         Snapshot(screenshots, "smelter-time-stock");
-        CheckDisabledFacilityHover(f, station, ore, cooking: false);
+        CheckInventoryOnlyFacilityHover(f, station, ore, cooking: false);
         var shortcut = new Harmony("CraftFrom.Tests.HeldStationHoverModifier");
         try
         {
@@ -226,7 +226,7 @@ internal static partial class StationHoverChecks
             slotRect.anchoredPosition.y > inputRect.anchoredPosition.y + 70f,
             $"Input row was not separately positioned under progress: {slotRect.anchoredPosition} / {inputRect.anchoredPosition}");
         Snapshot(screenshots, "cooking-progress-stock");
-        CheckDisabledFacilityHover(f, station, input, cooking: true);
+        CheckInventoryOnlyFacilityHover(f, station, input, cooking: true);
 
         var shortcut = new Harmony("CraftFrom.Tests.HeldCookingHoverModifier");
         try
@@ -294,25 +294,17 @@ internal static partial class StationHoverChecks
         Quantity(ovenInput, 3);
     }
 
-    private static void CheckDisabledFacilityHover(Fixture f, Component station, ItemDrop input, bool cooking)
+    private static void CheckInventoryOnlyFacilityHover(Fixture f, Component station, ItemDrop input, bool cooking)
     {
-        Plugin.BuildingAndProductionEnabled.Value = false;
+        float previous = Plugin.SearchRange.Value;
+        Plugin.SearchRange.Value = 0;
         try
         {
             RunCrosshair(f, station, false);
-            if (WithFineDining)
-            {
-                CheckCardOwners(1);
-                Check(Labels(InputCards().Single()).SequenceEqual(new[] { Localization.instance.Localize(input.m_itemData.m_shared.m_name) }) &&
-                    SlotCards().Length == (cooking ? 1 : 0), "FineDining did not resume its own facility hints");
-            }
-            else
-            {
-                CheckCardOwners(0);
-                Check(!PlainText(Hud.instance.m_hoverName.text).Contains("12s"), "Disabled CraftFrom left a facility timer visible");
-            }
+            Quantity(input, 2);
+            Check(SlotCards().Length == (cooking ? 1 : 0), "Zero range changed the occupied slot display");
         }
-        finally { Plugin.BuildingAndProductionEnabled.Value = true; }
+        finally { Plugin.SearchRange.Value = previous; }
         RunCrosshair(f, station, false);
         Quantity(input, 7);
     }

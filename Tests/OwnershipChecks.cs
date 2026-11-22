@@ -20,11 +20,6 @@ internal static class OwnershipChecks
         {
             replica.Set(ZDOVars.s_items, new byte[] { 1, 2, 3 });
             replica.DataRevision = 701;
-            Check(ChestAuthority.EffectiveRange(50, 20, 10) == 10 &&
-                ChestAuthority.EffectiveRange(50, 20, 50) == 20 &&
-                ChestAuthority.EffectiveRange(5, 20, 10) == 5 &&
-                ChestAuthority.EffectiveRange(50, 20, 0) == 0,
-                "Requester, server or owner range cap was lost");
             SetObservedOwner(replica, PreviousOwner, local: true);
             var request = new ChestAuthority.Transfer
             {

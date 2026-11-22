@@ -22,8 +22,7 @@ internal static class CookingSlotIdentity
     private static void Before(CookingStation __instance, int slot, string itemName, float cookedTime, out ZDO __state)
     {
         __state = null;
-        if (cookedTime != 0f || string.IsNullOrEmpty(itemName) || !Plugin.CollectionPatchesReady ||
-            !Plugin.BuildingAndProductionEnabled.Value) return;
+        if (cookedTime != 0f || string.IsNullOrEmpty(itemName) || !Plugin.CollectionPatchesReady) return;
         var view = ProductionFacilities.View(__instance);
         var state = view && view.IsValid() ? view.GetZDO() : null;
         if (state != null && state.IsOwner() && string.IsNullOrEmpty(state.GetString("slot" + slot))) __state = state;
