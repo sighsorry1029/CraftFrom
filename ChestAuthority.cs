@@ -19,6 +19,7 @@ internal static class ChestAuthority
     // In a request the revision field identifies the handoff role. Replies carry
     // the owner's real data revision. Earlier implementations reject role 2.
     private const uint BulkCookingRemoval = 2u;
+    private const uint MachineFeed = 5u;
     private static readonly HashSet<long> Participants = new();
     private static readonly HashSet<ZNetPeer> Connections = new();
     private static readonly Func<Container, bool> LoadInventory =
@@ -106,6 +107,8 @@ internal static class ChestAuthority
 
     internal struct Transfer
     {
+        private const int BaseSize = 80;
+        private const int FeedRequestSize = BaseSize + sizeof(long);
         internal bool Reply;
         internal long FeedOperator; // Authenticated by the relay for automatic feed requests only.
         internal long Nonce;
@@ -119,6 +122,8 @@ internal static class ChestAuthority
         internal double Expiry;
         internal bool Granted;
         internal PayloadDigest Payload;
+
+        internal bool IsFeedRequest => !Reply && DataRevision == MachineFeed;
 
         internal bool CurrentRequest(ZDO zdo, double now) =>
             zdo != null && zdo.m_uid == Chest && zdo.IsOwner() &&
@@ -137,20 +142,29 @@ internal static class ChestAuthority
             pkg.Write(Expiry);
             pkg.Write(Granted);
             Payload.Write(pkg);
-            if (!Reply && DataRevision == 5u) pkg.Write(FeedOperator);
+            if (IsFeedRequest) pkg.Write(FeedOperator);
             return pkg;
         }
 
-        internal static Transfer Read(ZPackage pkg)
+        internal static bool TryRead(ZPackage pkg, out Transfer transfer)
         {
-            var transfer = new Transfer
+            transfer = default;
+            int size = pkg.Size();
+            if (size != BaseSize && size != FeedRequestSize) return false;
+            try
             {
-                Reply = pkg.ReadBool(), Nonce = pkg.ReadLong(), Chest = pkg.ReadZDOID(),
-                Character = pkg.ReadZDOID(), Generation = pkg.ReadUShort(), DataRevision = pkg.ReadUInt(),
-                Expiry = pkg.ReadDouble(), Granted = pkg.ReadBool(), Payload = PayloadDigest.Read(pkg)
-            };
-            if (!transfer.Reply && transfer.DataRevision == 5u) transfer.FeedOperator = pkg.ReadLong();
-            return transfer;
+                var message = new Transfer
+                {
+                    Reply = pkg.ReadBool(), Nonce = pkg.ReadLong(), Chest = pkg.ReadZDOID(),
+                    Character = pkg.ReadZDOID(), Generation = pkg.ReadUShort(), DataRevision = pkg.ReadUInt(),
+                    Expiry = pkg.ReadDouble(), Granted = pkg.ReadBool(), Payload = PayloadDigest.Read(pkg)
+                };
+                if (size != (message.IsFeedRequest ? FeedRequestSize : BaseSize)) return false;
+                if (message.IsFeedRequest) message.FeedOperator = pkg.ReadLong();
+                transfer = message;
+                return true;
+            }
+            catch (System.IO.EndOfStreamException) { return false; }
         }
     }
 
@@ -358,7 +372,7 @@ internal static class ChestAuthority
                     Nonce = attempt.Nonce, Character = attempt.Character, Chest = pair.Key,
                     Generation = claim.Generation, Expiry = expiry,
                     FeedOperator = attempt.Feeding && Player.m_localPlayer ? Player.m_localPlayer.GetPlayerID() : 0L,
-                    DataRevision = attempt.Feeding ? 5u : claim.Target is Container rune && PovRunes.Special(rune) ? 4u : DrawerStorage.IsDrawer(claim.Target) ? 3u :
+                    DataRevision = attempt.Feeding ? MachineFeed : claim.Target is Container rune && PovRunes.Special(rune) ? 4u : DrawerStorage.IsDrawer(claim.Target) ? 3u :
                         cookingCollection && claim.Target is CookingStation ? BulkCookingRemoval :
                         claim.Target is Container && MaterialPolicies.IsProtected(claim.Target.gameObject) ? 1u : 0u
                 });
@@ -410,19 +424,15 @@ internal static class ChestAuthority
     {
         // The v4 contract additionally requires registered destination policies.
         // Only peers participating in the current sharing protocol can exchange ownership.
-        if ((pkg.Size() != 80 && pkg.Size() != 88) || !peer.IsReady() || !Participants.Contains(peer.m_uid))
+        if (!peer.IsReady() || !Participants.Contains(peer.m_uid) || !Transfer.TryRead(pkg, out var transfer))
             return;
-        Transfer transfer;
-        try { transfer = Transfer.Read(pkg); }
-        catch (System.IO.EndOfStreamException) { return; }
-        if (pkg.Size() != (!transfer.Reply && transfer.DataRevision == 5u ? 88 : 80)) return;
         if (ZNet.instance.IsServer())
         {
-            if (from != peer.m_uid || to == from || (!transfer.Reply && transfer.DataRevision != 5u && transfer.Character != peer.m_characterID))
-                return;
+            if (from != peer.m_uid || to == from) return;
             if (!transfer.Reply)
             {
-                bool feeding = transfer.DataRevision == 5u;
+                bool feeding = transfer.IsFeedRequest;
+                if (!feeding && transfer.Character != peer.m_characterID) return;
                 if (feeding)
                 {
                     var operatorState = Requester(from, peer.m_characterID);
@@ -494,7 +504,7 @@ internal static class ChestAuthority
         var targetObject = scene ? scene.FindInstance(transfer.Chest) : null;
         var target = ResolveTarget(targetObject);
         var zdo = State(target);
-        bool feeding = transfer.DataRevision == 5u;
+        bool feeding = transfer.IsFeedRequest;
         var characterState = feeding ? ZDOMan.instance.GetZDO(transfer.Character) : Requester(from, transfer.Character);
         bool roleMatches = ValidRequestRole(transfer.DataRevision, target,
             target is Container && MaterialPolicies.IsProtected(target.gameObject));
@@ -812,7 +822,7 @@ internal static class ChestAuthority
 
     private static bool ValidRequestRole(uint role, Component target, bool protectedDestination) =>
         target is Container ledger && PovRunes.Special(ledger) ? role == 4u && PovRunes.Installed && PathOfValheiman.Active :
-        role == 5u ? PovStations.FeedInstalled && target is Container && !protectedDestination :
+        role == MachineFeed ? PovStations.FeedInstalled && target is Container && !protectedDestination :
         role == 3u ? DrawerStorage.IsDrawer(target) :
         role == BulkCookingRemoval ? target is CookingStation && Plugin.CollectionPatchesReady :
         role <= 1 && !DrawerStorage.IsDrawer(target) && (role == 1) == protectedDestination;

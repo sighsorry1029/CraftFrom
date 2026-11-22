@@ -46,7 +46,7 @@ internal static class OwnershipChecks
             var wire = reply.Write();
             Check(wire.Size() == 80, "Incorrect payload-bound wire size");
             wire.SetPos(0);
-            reply = ChestAuthority.Transfer.Read(wire);
+            Check(ChestAuthority.Transfer.TryRead(wire, out reply), "Could not read an ordinary ownership reply");
             Check(wire.GetPos() == wire.Size() && reply.Character == request.Character &&
                 reply.Chest == request.Chest && reply.Reply && reply.Expiry == request.Expiry &&
                 reply.Payload.Equals(PayloadDigest.Of(replica)), "Invalid packet/digest round trip");
@@ -88,10 +88,32 @@ internal static class OwnershipChecks
             CheckPayloadReplication();
             CheckStationArrivalEvidence();
             CheckCanonicalPayload();
+            CheckFeedWireFormat();
             CheckPrivateChest();
             CheckWardCreators();
         }
         finally { replica.Reset(); }
+    }
+
+    private static void CheckFeedWireFormat()
+    {
+        var request = new ChestAuthority.Transfer { DataRevision = 5, FeedOperator = Requester };
+        var packet = request.Write();
+        packet.SetPos(0);
+        Check(packet.Size() == 88 && ChestAuthority.Transfer.TryRead(packet, out var feed) && feed.FeedOperator == Requester,
+            "Machine feed request lost its operator");
+        byte[] bytes = packet.GetArray();
+        Array.Resize(ref bytes, 80);
+        Check(!ChestAuthority.Transfer.TryRead(new ZPackage(bytes), out _), "Feed request omitted its operator");
+
+        request.Reply = true; // Revision 5 in a reply represents stock, independent of the original role.
+        packet = request.Write();
+        packet.SetPos(0);
+        Check(packet.Size() == 80 && ChestAuthority.Transfer.TryRead(packet, out var reply) &&
+            reply.Reply && reply.DataRevision == 5 && reply.FeedOperator == 0, "Stock revision 5 was treated as a feed request");
+        bytes = packet.GetArray();
+        Array.Resize(ref bytes, 88);
+        Check(!ChestAuthority.Transfer.TryRead(new ZPackage(bytes), out _), "Ownership reply accepted a trailing operator");
     }
 
     private static void CheckPayloadReplication()

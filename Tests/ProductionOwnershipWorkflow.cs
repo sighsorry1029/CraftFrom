@@ -93,7 +93,7 @@ internal static class ProductionOwnershipWorkflow
         endpoint.Client.Register<long, long, ZPackage>(Exchange, (rpc, from, to, packet) =>
         {
             Check(from == ZNet.GetUID() && to == uid, "Exchange peer identity was not authenticated");
-            var transfer = ChestAuthority.Transfer.Read(packet);
+            Check(ChestAuthority.Transfer.TryRead(packet, out var transfer), "Ownership message did not match the wire contract");
             Check(packet.Size() == (!transfer.Reply && transfer.DataRevision == 5u ? 88 : 80), "Unexpected ownership packet size");
             Check(packet.GetPos() == packet.Size(), "Exchange packet contained trailing bytes");
             if (!transfer.Reply)
