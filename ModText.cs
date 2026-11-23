@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using BepInEx;
 using YamlDotNet.Serialization;
@@ -14,6 +15,9 @@ internal static class ModText
     private static Dictionary<string, string> current = English;
     private static bool selected;
     private static int revision;
+    private static string pluginDirectory;
+    private static readonly StringComparison PathComparison = Path.DirectorySeparatorChar == '\\'
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static string DirectoryPath => Path.Combine(Paths.ConfigPath, Plugin.Id, "translations");
     private static Stream OpenBuiltIn(string language) =>
@@ -25,8 +29,10 @@ internal static class ModText
         return Yaml.Deserialize<Dictionary<string, string>>(reader);
     }
 
-    internal static void Initialize()
+    internal static void Initialize(string pluginPath)
     {
+        if (string.IsNullOrEmpty(pluginPath)) pluginPath = typeof(ModText).Assembly.Location;
+        pluginDirectory = string.IsNullOrEmpty(pluginPath) ? null : Path.GetDirectoryName(Path.GetFullPath(pluginPath));
         Localization.OnLanguageChange += Reload;
         // Give translators the complete key list even when only the DLL is installed.
         try
@@ -82,23 +88,66 @@ internal static class ModText
         if (language == "한국어" || string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase)) language = "Korean";
         if (string.Equals(language, "English", StringComparison.OrdinalIgnoreCase)) language = "English";
         var next = new Dictionary<string, string>(English, StringComparer.Ordinal);
-        MergeUserFile(next, "English");
-        if (!string.IsNullOrWhiteSpace(language) && language != "English" &&
-            language.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && language.IndexOfAny(new[] { '/', '\\', ':' }) < 0)
-        {
-            if (language == "Korean")
-                foreach (var entry in ReadBuiltIn(language)) next[entry.Key] = entry.Value;
-            MergeUserFile(next, language);
-        }
+        var files = FindTranslations(language);
+        foreach (var file in files.Where(f => f.English)) MergeUserFile(next, file.Path);
+        if (language == "Korean")
+            foreach (var entry in ReadBuiltIn(language)) next[entry.Key] = entry.Value;
+        foreach (var file in files.Where(f => !f.English)) MergeUserFile(next, file.Path);
         current = next;
         selected = true;
         ++revision;
     }
 
-    private static void MergeUserFile(Dictionary<string, string> destination, string language)
+    private static List<(string Path, bool English, int Priority)> FindTranslations(string language)
     {
-        string path = Path.Combine(DirectoryPath, language + ".yml");
-        if (!File.Exists(path)) return;
+        const string english = "English.yml";
+        string selectedFile = language + ".yml";
+        string prefix = Plugin.ModName + ".";
+        string config = Path.GetFullPath(Paths.ConfigPath);
+        string underConfig = config + Path.DirectorySeparatorChar;
+        string personal = Path.GetFullPath(DirectoryPath);
+        var files = new List<(string Path, bool English, int Priority)>();
+        var directories = new Stack<DirectoryInfo>();
+        directories.Push(new DirectoryInfo(Paths.BepInExRootPath));
+        while (directories.Count > 0)
+        {
+            var dir = directories.Pop();
+            try
+            {
+                bool legacy = dir.FullName.Equals(personal, PathComparison);
+                bool packageParent = dir.FullName.Equals(Paths.PluginPath, PathComparison) || dir.FullName.Equals(config, PathComparison);
+                int priority = dir.FullName.Equals(config, PathComparison) || dir.FullName.StartsWith(underConfig, PathComparison) ? 2 :
+                    dir.FullName.Equals(pluginDirectory, PathComparison) ? 0 : 1;
+                foreach (var entry in dir.GetFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo child)
+                    {
+                        // Profiles can link config/plugins and their package directories.
+                        // Skip deeper directory links so a link back to a parent cannot recurse.
+                        if ((child.Attributes & FileAttributes.ReparsePoint) == 0 || packageParent ||
+                            child.FullName.Equals(config, PathComparison) || child.FullName.Equals(Paths.PluginPath, PathComparison))
+                            directories.Push(child);
+                        continue;
+                    }
+                    string name = entry.Name;
+                    if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) name = name.Substring(prefix.Length);
+                    else if (!legacy) continue;
+                    bool isEnglish = name.Equals(english, StringComparison.OrdinalIgnoreCase);
+                    if (!isEnglish && !name.Equals(selectedFile, StringComparison.OrdinalIgnoreCase)) continue;
+                    files.Add((entry.FullName, isEnglish, priority));
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Plugin.Log.LogWarning($"Could not scan translations in '{dir.FullName}': {e.Message}");
+            }
+        }
+        return files.OrderBy(f => f.Priority)
+            .ThenBy(f => f.Path.Replace(Path.DirectorySeparatorChar, '/'), StringComparer.Ordinal).ToList();
+    }
+
+    private static void MergeUserFile(Dictionary<string, string> destination, string path)
+    {
         try
         {
             using var reader = File.OpenText(path);

@@ -26,6 +26,10 @@ New-Item -ItemType Directory -Path $root, (Join-Path $root 'BepInEx/plugins'), (
 foreach ($name in @('valheim_Data', 'MonoBleedingEdge')) {
     New-Item -ItemType Junction -Path (Join-Path $root $name) -Target (Join-Path $ClientInstall $name) | Out-Null
 }
+# Exercise a translation pack installed through a profile link. Its writable target
+# is inside this disposable client, separate from the shared game assets above.
+$pack = New-Item -ItemType Directory -Path (Join-Path $root 'translation-pack')
+New-Item -ItemType Junction -Path (Join-Path $root 'BepInEx/plugins/A-Translations') -Target $pack.FullName | Out-Null
 Get-ChildItem -LiteralPath $ClientInstall -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -in @('valheim.exe', 'UnityCrashHandler64.exe', 'steam_appid.txt') } |
     ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $root }
 Copy-Item -LiteralPath (Join-Path $LoaderInstall 'winhttp.dll'), (Join-Path $LoaderInstall 'doorstop_config.ini') -Destination $root -Force

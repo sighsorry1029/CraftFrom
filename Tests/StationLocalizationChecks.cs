@@ -35,9 +35,15 @@ internal static partial class StationHoverChecks
         string previous = localization.GetSelectedLanguage();
         var prefs = new Harmony("CraftFrom.Tests.IsolatedLanguage");
         string dir = Path.Combine(Paths.ConfigPath, Plugin.Id, "translations");
-        string german = Path.Combine(dir, "German.yml"), english = Path.Combine(dir, "English.yml");
+        string english = Path.Combine(dir, "English.yml");
         string korean = Path.Combine(dir, "Korean.yml");
-        Check(IsClientSandbox && !File.Exists(german) && !File.Exists(english) && !File.Exists(korean), "Expected a fresh translation sandbox");
+        string turkish = Path.Combine(Paths.ConfigPath, "CraftFrom.Turkish.yml");
+        string root = Path.Combine(Paths.BepInExRootPath, "craftfrom.turkish.YML");
+        string bundled = Path.Combine(Path.GetDirectoryName(typeof(Plugin).Assembly.Location), "CraftFrom.Turkish.yml");
+        string pack = Path.Combine(Paths.PluginPath, "A-Translations", "tr", "CraftFrom.tUrKiSh.yml");
+        string later = Path.Combine(Paths.PluginPath, "Z-Translations", "CraftFrom.Turkish.yml");
+        var paths = new[] { english, korean, turkish, root, bundled, pack, later };
+        Check(IsClientSandbox && !paths.Any(File.Exists), "Expected a fresh translation sandbox");
         Check(File.ReadAllText(Path.Combine(dir, "English.example.yml")).Contains("collector_progress:"), "Missing translation example");
 
         var station = f.Cooking();
@@ -81,22 +87,28 @@ internal static partial class StationHoverChecks
                 prefix: new HarmonyMethod(typeof(StationHoverChecks), nameof(WriteLanguage)));
             Inspect("English", "Uses inventory slots from the top left", "Fill all at once", "Paused", "SearchRange", "[Synced with Server]");
             File.WriteAllText(english, "fill_all: English fallback\n");
-            File.WriteAllText(german, "input_order: Oben links zuerst\npaused: Angehalten\nSearchRange_name: Suchradius\ncollect_all: '{count} abholen'\n");
-            Inspect("German", "Oben links zuerst", "English fallback", "Angehalten", "Suchradius", "[Synced with Server]");
-            Check(StationFillHint.FormatLine(Plugin.FillAllKey.Value, "E", 3).EndsWith("3 abholen"), "Translated count placeholder order");
+            Directory.CreateDirectory(Path.GetDirectoryName(pack));
+            Directory.CreateDirectory(Path.GetDirectoryName(later));
+            File.WriteAllText(root, "collect_all: '{count} tane al'\n");
+            File.WriteAllText(bundled, "input_order: bundled default\nburnt: Yandı\n");
+            File.WriteAllText(later, "paused: Duraklatıldı\n");
+            File.WriteAllText(pack, "input_order: Sol üstten başlar\npaused: earlier pack\nSearchRange_name: Paket\n");
+            File.WriteAllText(turkish, "SearchRange_name: Arama yarıçapı\n");
+            Inspect("Turkish", "Sol üstten başlar", "English fallback", "Duraklatıldı", "Arama yarıçapı", "[Synced with Server]");
+            Check(ModText.Get("burnt") == "Yandı", "Missing untranslated key from the DLL-adjacent file");
+            Check(StationFillHint.FormatLine(Plugin.FillAllKey.Value, "E", 3).EndsWith("3 tane al"), "Translation in BepInEx root");
             File.WriteAllText(korean, "collect_all: '완료된 음식 {count}개 수거'\n");
             Inspect("Korean", "인벤토리 왼쪽 위 칸부터 투입", "한 번에 채우기", "일시 정지", "상자 탐색 반경", "[서버와 동기화]");
             Check(StationFillHint.FormatLine(Plugin.FillAllKey.Value, "E", 3).EndsWith("완료된 음식 3개 수거"), "Korean user override");
-            File.WriteAllText(german, "input_order: broken partial override\nfill_all: duplicate\nfill_all: key\n");
-            Inspect("German", "Uses inventory slots from the top left", "English fallback", "Paused", "SearchRange", "[Synced with Server]");
+            File.WriteAllText(turkish, "input_order: broken partial override\nfill_all: duplicate\nfill_all: key\n");
+            Inspect("Turkish", "Sol üstten başlar", "English fallback", "Duraklatıldı", "Paket", "[Synced with Server]");
         }
         finally
         {
             try
             {
-                File.Delete(german);
-                File.Delete(english);
-                File.Delete(korean);
+                foreach (string path in paths)
+                    if (File.Exists(path)) File.Delete(path);
                 localization.SetLanguage(previous);
             }
             finally { prefs.UnpatchSelf(); }

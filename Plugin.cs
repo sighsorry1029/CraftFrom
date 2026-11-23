@@ -10,7 +10,7 @@ using System.Runtime.CompilerServices;
 
 namespace CraftFrom;
 
-[BepInPlugin(Id, "CraftFrom", PluginVersion)]
+[BepInPlugin(Id, ModName, PluginVersion)]
 [BepInDependency(PathOfValheiman.Guid, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInIncompatibility("Azumatt.AzuCraftyBoxes")]
 [BepInIncompatibility("aedenthorn.CraftFromContainers")]
@@ -19,6 +19,7 @@ namespace CraftFrom;
 internal sealed class Plugin : BaseUnityPlugin
 {
     internal const string Id = "sighsorry.CraftFrom";
+    internal const string ModName = "CraftFrom";
     private const string PluginVersion = "0.1.0";
     internal static ConfigEntry<float> SearchRange;
     private static readonly ConfigSync Sync = new(Id) { DisplayName = "CraftFrom", CurrentVersion = PluginVersion, IsLocked = true };
@@ -91,7 +92,7 @@ internal sealed class Plugin : BaseUnityPlugin
     private void Awake()
     {
         Log = Logger;
-        ModText.Initialize();
+        ModText.Initialize(Info.Location);
         const string general = "1 - General";
         SearchRange = Bind(general, "SearchRange", 40f, range: new AcceptableValueRange<float>(0f, MaximumSearchRange), synced: true);
         syncedRange = Sync.AddConfigEntry(SearchRange);
