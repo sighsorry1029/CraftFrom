@@ -6,7 +6,10 @@
     <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\CraftFrom.csproj" AdditionalProperties="DeployToGame=false" Private="false" />
+    <ProjectReference Include="..\CraftFrom.csproj" Private="false">
+      <!-- A solution build shares the main project's deployment settings and output. -->
+      <AdditionalProperties Condition="'$(BuildingSolutionFile)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true' and '$(DeployToGame)' == 'true'">DeployToGame=false</AdditionalProperties>
+    </ProjectReference>
     <Reference Include="$(GamePath)\BepInEx\core\BepInEx.dll;$(GamePath)\BepInEx\core\0Harmony.dll" Private="false" />
     <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\assembly_guiutils.dll;$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="$(ManagedPath)\Splatform.dll;$(ManagedPath)\UnityEngine.PhysicsModule.dll" Private="false" />
