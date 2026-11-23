@@ -45,12 +45,29 @@ internal sealed class Plugin : BaseUnityPlugin
     // Optional presentation metadata read by Configuration Manager.
     private sealed class ConfigurationManagerAttributes
     {
-        public int? CategoryOrder { get; set; }
-        public int? Order { get; set; }
+        private readonly string nameKey, descriptionKey, scopeKey, categoryKey;
+        public int? CategoryOrder { get; }
+        public int? Order { get; }
+        public string Category => ModText.Get(categoryKey);
+        public string DispName => ModText.Get(nameKey);
+        public string Description => ModText.Get(descriptionKey) + " " + ModText.Get(scopeKey);
+
+        internal ConfigurationManagerAttributes(string key, bool synced, int? order)
+        {
+            nameKey = key + "_name";
+            descriptionKey = key + "_description";
+            scopeKey = synced ? "scope_server" : "scope_client";
+            categoryKey = synced ? "category_general" : "category_client";
+            CategoryOrder = synced ? 2 : 1;
+            Order = order;
+        }
     }
 
-    private static ConfigDescription ClientOption(string description, int order, AcceptableValueBase range = null) =>
-        new(description + " [Client Only]", range, new ConfigurationManagerAttributes { CategoryOrder = 1, Order = order });
+    private ConfigEntry<T> Bind<T>(string section, string key, T value, int? order = null,
+        AcceptableValueBase range = null, bool synced = false) =>
+        Config.Bind(section, key, value, new ConfigDescription(
+            ModText.EnglishText(key + "_description") + " " + ModText.EnglishText(synced ? "scope_server" : "scope_client"),
+            range, new ConfigurationManagerAttributes(key, synced, order)));
 
     private static bool IsBuildingPatch(Type type) => type == typeof(BuildingExecution) || type == typeof(BuildingDisplay) ||
         type.DeclaringType != null && IsBuildingPatch(type.DeclaringType);
@@ -74,23 +91,17 @@ internal sealed class Plugin : BaseUnityPlugin
     private void Awake()
     {
         Log = Logger;
+        ModText.Initialize();
         const string general = "1 - General";
-        SearchRange = Config.Bind(general, "SearchRange", 40f,
-            new ConfigDescription("Chest search radius around the player in metres. Zero uses only the player's inventory for crafting, building, facility inputs and material requests. [Synced with Server]",
-                new AcceptableValueRange<float>(0f, MaximumSearchRange), new ConfigurationManagerAttributes { CategoryOrder = 2 }));
+        SearchRange = Bind(general, "SearchRange", 40f, range: new AcceptableValueRange<float>(0f, MaximumSearchRange), synced: true);
         syncedRange = Sync.AddConfigEntry(SearchRange);
         syncedRange.SynchronizedConfig = true;
         const string client = "2 - Client";
-        FillAllKey = Config.Bind(client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift),
-            ClientOption("Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.", 5));
-        ShowInputOrderHint = Config.Bind(client, "ShowInputOrderHint", true,
-            ClientOption("Show the inventory slot order when pointing at a facility input, even with an empty inventory or hidden input icons.", 4));
-        ShowStationIconsAndTimers = Config.Bind(client, "ShowStationIconsAndTimers", true,
-            ClientOption("Show CraftFrom's input icons, cooking progress and timers when pointing at a production facility.", 3));
-        HoverRows = Config.Bind(client, "Rows", 2,
-            ClientOption("Number of rows for CraftFrom's station icons, with five icons per row. Occupied cooking slots use the first rows. Zero hides the icons and keeps station timers.", 2, new AcceptableValueRange<int>(0, 4)));
-        HoverScale = Config.Bind(client, "Scale", 1f,
-            ClientOption("Scale of CraftFrom's station icons.", 1, new AcceptableValueRange<float>(0.5f, 2f)));
+        FillAllKey = Bind(client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift), 5);
+        ShowInputOrderHint = Bind(client, "ShowInputOrderHint", true, 4);
+        ShowStationIconsAndTimers = Bind(client, "ShowStationIconsAndTimers", true, 3);
+        HoverRows = Bind(client, "Rows", 2, 2, new AcceptableValueRange<int>(0, 4));
+        HoverScale = Bind(client, "Scale", 1f, 1, new AcceptableValueRange<float>(0.5f, 2f));
         patches = new Harmony(Id);
         try
         {
@@ -193,6 +204,7 @@ internal sealed class Plugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
+        ModText.Stop();
         PatchesReady = false;
         HoverPatchesReady = false;
         CollectionPatchesReady = false;

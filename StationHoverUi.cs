@@ -22,8 +22,8 @@ internal sealed class StationHoverUi : MonoBehaviour
     private const float GroupGap = 12f;
     private static readonly Color32 NextItemColor = new(255, 215, 90, 255);
     private static readonly string OrderHintStyle = "<size=70%><color=#" + ColorUtility.ToHtmlStringRGB(NextItemColor) + ">";
-    private static readonly string KoreanOrderHint = OrderHintStyle + "인벤토리 왼쪽 위 칸부터 투입</color></size>";
-    private static readonly string EnglishOrderHint = OrderHintStyle + "Uses inventory slots from the top left</color></size>";
+    private static string orderHintLine;
+    private static int orderHintRevision = -1;
     private static StationHoverUi instance;
     private static float nextCreationAttempt;
     private static bool loggedFailure;
@@ -132,7 +132,13 @@ internal sealed class StationHoverUi : MonoBehaviour
     private static void AppendInputOrder(TMP_Text hover)
     {
         if (!hover || string.IsNullOrEmpty(hover.text)) return;
-        string line = StationHoverTime.IsKorean() ? KoreanOrderHint : EnglishOrderHint;
+        int revision = ModText.Revision;
+        if (orderHintRevision != revision)
+        {
+            orderHintLine = OrderHintStyle + ModText.Get("input_order") + "</color></size>";
+            orderHintRevision = revision;
+        }
+        string line = orderHintLine;
         string text = hover.text;
         if (!text.EndsWith(line, StringComparison.Ordinal))
             hover.text = text.EndsWith("\n", StringComparison.Ordinal) ? text + line : text + "\n" + line;

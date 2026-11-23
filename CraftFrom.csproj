@@ -15,6 +15,9 @@
     <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
          Vendored DLL SHA-256 b4dd786997f4e90d770f09ef3e9d64154754fe7e8edfb4841795751895b35846. -->
     <EmbeddedResource Include="Libs\ServerSync.LICENSE.txt" LogicalName="CraftFrom.ServerSync.LICENSE.txt" />
+    <EmbeddedResource Include="Libs\YamlDotNet.LICENSE.txt" LogicalName="CraftFrom.YamlDotNet.LICENSE.txt" />
+    <EmbeddedResource Include="translations\*.yml" LogicalName="CraftFrom.translations.%(Filename)%(Extension)" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" PrivateAssets="all" ExcludeAssets="runtime" />
     <Reference Include="ServerSync" HintPath="Libs\ServerSync.dll" Private="false" />
     <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.44.1" PrivateAssets="all" />
     <Reference Include="System.Numerics" />

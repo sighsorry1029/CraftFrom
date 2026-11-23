@@ -13,7 +13,7 @@ internal static class StationFreydisTime
     private const string Collector = "ValheimCuisine.ValheimCuisinePlugin+FreydisCollector";
     private static bool failed;
     private static int lastLevel, lastMaximum, lastSeconds;
-    private static bool lastKorean;
+    private static int lastLanguage;
     private static string lastOriginal, lastDecorated;
 
     internal static void Install(Harmony harmony)
@@ -55,18 +55,16 @@ internal static class StationFreydisTime
             var state = ___m_nview.GetZDO();
             if (state == null) return;
             long now = ZNet.instance.GetTime().Ticks;
-            string language = Localization.instance?.GetSelectedLanguage();
-            bool korean = string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase) || language == "한국어";
             // The collector's GetTimeSinceLastUpdate writes the checkpoint. Only
             // the collector's production tick should advance or collect a unit.
             __result = Project(__result, state.GetInt(ZDOVars.s_level), ___m_maxLevel, ___m_secPerUnit,
-                state.GetFloat(ZDOVars.s_product), state.GetLong(ZDOVars.s_lastTime, now), now, korean);
+                state.GetFloat(ZDOVars.s_product), state.GetLong(ZDOVars.s_lastTime, now), now);
         }
         catch (Exception error) { Disable(error); }
     }
 
     internal static string Project(string original, int level, int maximum, float interval, float accumulated,
-        long lastTicks, long nowTicks, bool korean)
+        long lastTicks, long nowTicks)
     {
         if (string.IsNullOrEmpty(original) || maximum <= 0 || !(interval > 0f) || float.IsInfinity(interval)) return original;
         level = Math.Min(maximum, Math.Max(0, level));
@@ -78,23 +76,24 @@ internal static class StationFreydisTime
             double remaining = Math.Max(0d, interval - (double)accumulated - elapsed);
             seconds = (int)Math.Ceiling(Math.Min(int.MaxValue, remaining));
         }
+        int language = ModText.Revision;
         if (lastOriginal == original && lastLevel == level && lastMaximum == maximum &&
-            lastSeconds == seconds && lastKorean == korean) return lastDecorated;
+            lastSeconds == seconds && lastLanguage == language) return lastDecorated;
 
         string quantities = FormattableString.Invariant($"{level}/{maximum}");
         string line;
         if (level == maximum)
-            line = "<color=#9FE870>" + (korean ? "수집 완료 " : "Collection storage full ") + quantities + "</color>";
+            line = "<color=#9FE870>" + ModText.Get("collector_full").Replace("{amount}", quantities) + "</color>";
         else
         {
             string duration = "<color=#FFD138>" + StationHoverTime.Clock(seconds) + "</color>";
-            line = korean ? $"수집 {quantities} · 다음 수집 {duration}" : $"Stored {quantities} · next collection {duration}";
+            line = ModText.Get("collector_progress").Replace("{amount}", quantities).Replace("{time}", duration);
         }
         lastOriginal = original;
         lastLevel = level;
         lastMaximum = maximum;
         lastSeconds = seconds;
-        lastKorean = korean;
+        lastLanguage = language;
         lastDecorated = original.EndsWith(line, StringComparison.Ordinal) ? original :
             original + (original.EndsWith("\n", StringComparison.Ordinal) ? "" : "\n") + line;
         return lastDecorated;

@@ -27,11 +27,12 @@ internal static class StationHoverTime
     private static CookingStation cachedCooking;
     private static ZDO cachedState;
     private static uint cachedRevision;
-    private static bool cachedKorean;
+    private static int cachedLanguage;
     private static float nextSlotCheck;
     private static IReadOnlyList<CookingProgress> cachedSlots = Array.Empty<CookingProgress>();
     private static int lastSeconds = -1, lastQueued, lastCapacity;
-    private static bool lastSmelter, lastKorean, warned;
+    private static int lastLanguage;
+    private static bool lastSmelter, warned;
     private static string lastOriginal, lastDecorated;
 
     private static ZDO VisibleState(Component station)
@@ -84,13 +85,13 @@ internal static class StationHoverTime
                 remaining = fermenter.m_fermentationDuration - elapsed;
             }
             if (!TrySeconds(remaining, out int seconds)) return original;
-            bool korean = IsKorean();
+            int language = ModText.Revision;
             if (seconds == lastSeconds && queued == lastQueued && capacity == lastCapacity &&
-                smelting == lastSmelter && korean == lastKorean && original == lastOriginal)
+                smelting == lastSmelter && language == lastLanguage && original == lastOriginal)
                 return lastDecorated;
             int lineEnd = original.IndexOf('\n');
             int insertion = lineEnd < 0 ? original.Length : lineEnd;
-            string timer = "<color=" + TimerColor + ">" + (smelting ? Seconds(seconds, korean) : Clock(seconds)) + "</color>";
+            string timer = "<color=" + TimerColor + ">" + (smelting ? Seconds(seconds) : Clock(seconds)) + "</color>";
             if (smelting)
             {
                 string marker = $"({queued}/{capacity})";
@@ -105,7 +106,7 @@ internal static class StationHoverTime
             lastQueued = queued;
             lastCapacity = capacity;
             lastSmelter = smelting;
-            lastKorean = korean;
+            lastLanguage = language;
             return lastDecorated;
         }
         catch (Exception error) { Warn(error); return original; }
@@ -117,17 +118,17 @@ internal static class StationHoverTime
         {
             var state = VisibleState(station);
             if (state == null || station.m_slots == null) return Array.Empty<CookingProgress>();
-            bool korean = IsKorean();
+            int language = ModText.Revision;
             if (ReferenceEquals(station, cachedCooking) && ReferenceEquals(state, cachedState) &&
-                state.DataRevision == cachedRevision && korean == cachedKorean && Time.unscaledTime < nextSlotCheck)
+                state.DataRevision == cachedRevision && language == cachedLanguage && Time.unscaledTime < nextSlotCheck)
                 return cachedSlots;
 
-            var slots = ReadSlots(station, state, korean);
+            var slots = ReadSlots(station, state);
             if (!SameSlots(slots, cachedSlots)) cachedSlots = slots.AsReadOnly();
             cachedCooking = station;
             cachedState = state;
             cachedRevision = state.DataRevision;
-            cachedKorean = korean;
+            cachedLanguage = language;
             // Heat and recipe settings can change independently of the replicated slot record.
             nextSlotCheck = Time.unscaledTime + 0.5f;
             return cachedSlots;
@@ -135,7 +136,7 @@ internal static class StationHoverTime
         catch (Exception error) { Warn(error); return Array.Empty<CookingProgress>(); }
     }
 
-    private static List<CookingProgress> ReadSlots(CookingStation station, ZDO state, bool korean)
+    private static List<CookingProgress> ReadSlots(CookingStation station, ZDO state)
     {
         var slots = new List<CookingProgress>();
         bool fueled = station.m_useFuel && state.GetFloat(ZDOVars.s_fuel) > 0f;
@@ -168,17 +169,17 @@ internal static class StationHoverTime
             if (phase == 0)
             {
                 text = conversion != null && TrySeconds(conversion.m_cookTime - cooked, out int seconds)
-                    ? Seconds(seconds, korean) : "";
-                if (!active) text = (korean ? "일시 정지" : "Paused") + (text.Length > 0 ? "\n" + text : "");
+                    ? Seconds(seconds) : "";
+                if (!active) text = ModText.Get("paused") + (text.Length > 0 ? "\n" + text : "");
             }
             else if (phase == 1)
             {
-                text = korean ? "익음" : "Ready";
+                text = ModText.Get("ready");
                 if (active && station.m_canOvercookItems && station.m_overCookedItem && conversion != null &&
                     TrySeconds(2d * conversion.m_cookTime - cooked, out int seconds))
-                    text += "\n" + (korean ? "타기까지 " : "Burns in ") + Seconds(seconds, korean);
+                    text += "\n" + ModText.Get("burns_in").Replace("{time}", Seconds(seconds));
             }
-            else if (phase == 2) text = korean ? "탐" : "Burnt";
+            else if (phase == 2) text = ModText.Get("burnt");
             else text = "";
             slots.Add(new CookingProgress(slot, item, text, collectNext));
         }
@@ -220,12 +221,6 @@ internal static class StationHoverTime
         return true;
     }
 
-    internal static bool IsKorean()
-    {
-        string language = Localization.instance?.GetSelectedLanguage();
-        return string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase) || language == "한국어";
-    }
-
     private static bool TrySeconds(double remaining, out int seconds)
     {
         seconds = 0;
@@ -234,8 +229,8 @@ internal static class StationHoverTime
         return true;
     }
 
-    private static string Seconds(int seconds, bool korean) =>
-        seconds.ToString(CultureInfo.InvariantCulture) + (korean ? "초" : "s");
+    private static string Seconds(int seconds) =>
+        ModText.Get("seconds").Replace("{seconds}", seconds.ToString(CultureInfo.InvariantCulture));
 
     internal static string Clock(int seconds)
     {

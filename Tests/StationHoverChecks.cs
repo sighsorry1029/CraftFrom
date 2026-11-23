@@ -106,6 +106,8 @@ internal static partial class StationHoverChecks
             (nameof(RendererAndRouting), f => RendererAndRouting(f, screenshots))
         };
         int passed = 0;
+        if (IsClientSandbox)
+            cases = cases.Append((nameof(StationTranslations), (Action<Fixture>)StationTranslations)).ToArray();
         if (Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine"))
             cases = cases.Prepend((nameof(FreydisTimer), (Action<Fixture>)FreydisTimer)).ToArray();
         foreach (var test in cases)
@@ -726,9 +728,7 @@ internal static partial class StationHoverChecks
 
     private static string FillHintLine()
     {
-        string language = Localization.instance.GetSelectedLanguage();
-        return StationFillHint.FormatLine(Plugin.FillAllKey.Value, Localization.instance.Localize("$KEY_Use"),
-            string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase) || language == "한국어");
+        return StationFillHint.FormatLine(Plugin.FillAllKey.Value, Localization.instance.Localize("$KEY_Use"));
     }
 
     private static void InventoryInputOrderHint(Fixture f, bool screenshots)
@@ -736,7 +736,7 @@ internal static partial class StationHoverChecks
         var station = f.Cooking();
         station.m_requireFire = false;
         var foods = ProductionPlanner.Inputs(station, false).Distinct().Take(2).ToArray();
-        string hint = StationHoverTime.IsKorean() ? "인벤토리 왼쪽 위 칸부터 투입" : "Uses inventory slots from the top left";
+        string hint = ModText.Get("input_order");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.LeftShift);
         bool fineDining = Chainloader.PluginInfos.TryGetValue("sighsorry.FineDining", out var provider);
         if (fineDining) Plugin.ShowStationIconsAndTimers.Value = false;
@@ -849,11 +849,9 @@ internal static partial class StationHoverChecks
         var smelter = f.Smelter();
         var cooking = f.Cooking(); cooking.m_requireFire = false;
         string use = Localization.instance.Localize("$KEY_Use");
-        string language = Localization.instance.GetSelectedLanguage();
-        bool korean = string.Equals(language, "Korean", StringComparison.OrdinalIgnoreCase) || language == "한국어";
         Check(!string.IsNullOrEmpty(use) && use != "$KEY_Use", "Native Use binding did not localize");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.LeftShift);
-        string line = StationFillHint.FormatLine(Plugin.FillAllKey.Value, use, korean);
+        string line = StationFillHint.FormatLine(Plugin.FillAllKey.Value, use);
         Check(line.Contains("Shift + " + use), "Default shortcut text hard-coded E instead of the native Use binding");
         var actual = fire.GetHoverText();
         Check(actual.EndsWith(line, StringComparison.Ordinal) && actual.Contains(Localization.instance.Localize(fire.m_name)),
@@ -873,9 +871,9 @@ internal static partial class StationHoverChecks
         Check(fire.GetHoverText().EndsWith(line, StringComparison.Ordinal),
             "Hiding standalone icons also hid the input instruction");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.F, KeyCode.LeftControl);
-        string configured = StationFillHint.FormatLine(Plugin.FillAllKey.Value, use, korean);
+        string configured = StationFillHint.FormatLine(Plugin.FillAllKey.Value, use);
         Check(configured.Contains("Ctrl + F") && fire.GetHoverText().EndsWith(configured, StringComparison.Ordinal) &&
-            StationFillHint.FormatLine(Plugin.FillAllKey.Value, "Rebound Use", false).Contains("Ctrl + F + Rebound Use"),
+            StationFillHint.FormatLine(Plugin.FillAllKey.Value, "Rebound Use").Contains("Ctrl + F + Rebound Use"),
             "Changed modifier configuration or resolved Use text was cached incorrectly");
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.None);
         Check(!fire.GetHoverText().Contains(configured), "An unbound fill shortcut still advertised the previous action");

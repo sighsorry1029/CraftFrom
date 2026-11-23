@@ -1,0 +1,29 @@
+# Copy to <Valheim language name>.yml and translate the values. Keep the {placeholders}.
+input_order: Uses inventory slots from the top left
+fill_all: Fill all at once
+collect_all: "Collect all ({count})"
+seconds: "{seconds}s"
+paused: Paused
+ready: Ready
+burns_in: "Burns in {time}"
+burnt: Burnt
+collector_full: "Collection storage full {amount}"
+collector_progress: "Stored {amount} · next collection {time}"
+right_key: "Right {key}"
+
+category_general: 1 - General
+category_client: 2 - Client
+scope_server: "[Synced with Server]"
+scope_client: "[Client Only]"
+SearchRange_name: SearchRange
+SearchRange_description: Chest search radius around the player in metres. Zero uses only the player's inventory for crafting, building, facility inputs and material requests.
+FillAllKey_name: FillAllKey
+FillAllKey_description: Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.
+ShowInputOrderHint_name: ShowInputOrderHint
+ShowInputOrderHint_description: Show the inventory slot order when pointing at a facility input, even with an empty inventory or hidden input icons.
+ShowStationIconsAndTimers_name: ShowStationIconsAndTimers
+ShowStationIconsAndTimers_description: Show CraftFrom's input icons, cooking progress and timers when pointing at a production facility.
+Rows_name: Rows
+Rows_description: Number of rows for CraftFrom's station icons, with five icons per row. Occupied cooking slots use the first rows. Zero hides the icons and keeps station timers.
+Scale_name: Scale
+Scale_description: Scale of CraftFrom's station icons.
