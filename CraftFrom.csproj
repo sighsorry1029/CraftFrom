@@ -10,6 +10,9 @@
     <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
     <CorePath>$(GamePath)\BepInEx\core</CorePath>
     <GamePluginPath Condition="'$(GamePluginPath)' == ''">$(GamePath)\BepInEx\plugins</GamePluginPath>
+    <PackageOutputDirectory Condition="'$(PackageOutputDirectory)' == ''">$(MSBuildProjectDirectory)/Thunderstore</PackageOutputDirectory>
+    <PowerShellExe Condition="'$(PowerShellExe)' == '' And '$(OS)' == 'Windows_NT'">powershell.exe</PowerShellExe>
+    <PowerShellExe Condition="'$(PowerShellExe)' == ''">pwsh</PowerShellExe>
   </PropertyGroup>
   <ItemGroup>
     <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
@@ -30,5 +33,8 @@
   <Target Name="DeployPlugin" AfterTargets="MergeCraftFrom" Condition="'$(DeployToGame)' == 'true' and '$(Configuration)' == 'Debug'">
     <MakeDir Directories="$(GamePluginPath)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginPath)" />
+  </Target>
+  <Target Name="PackageCraftFrom" AfterTargets="MergeCraftFrom" Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="&quot;$(PowerShellExe)&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/build/Package-Mod.ps1&quot; -AssemblyPath &quot;$(TargetPath)&quot; -OutputDirectory &quot;$(PackageOutputDirectory)&quot;" />
   </Target>
 </Project>
