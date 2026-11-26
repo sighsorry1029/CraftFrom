@@ -2,6 +2,7 @@ param(
     [string]$Game = 'C:/Program Files (x86)/Steam/steamapps/common/Valheim',
     [string]$Dedicated = 'D:/SteamLibrary/steamapps/common/Valheim dedicated server',
     [string]$AdminPlatformId,
+    [switch]$CookingCredit,
     [ValidateRange(1024,65534)][int]$Port = 26982
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ function Start-Probe($role, $exe, $extraArgs) {
     $path = Join-Path $root $role
     $arguments = @('-batchmode','-cfc-range-session','-savedir', ('"' + "$path/savedata" + '"'),
         '-logFile', ('"' + "$path/unity.log" + '"'), '-password', $password) + $extraArgs
+    if ($CookingCredit) { $arguments += '-cfc-cooking-credit' }
     Start-Process -FilePath "$path/$exe.exe" -WorkingDirectory $path -ArgumentList $arguments -WindowStyle Hidden -PassThru
 }
 
@@ -66,6 +68,14 @@ try {
     $client = Start-Probe client valheim @('-screen-fullscreen','0','-screen-width','640','-screen-height','480')
     $started += $client
     Wait-ForLine $client "$root/client/BepInEx/LogOutput.log" 'CFC_SYNC_SESSION_PASS'
+    if ($CookingCredit) {
+        Wait-ForLine $server "$root/server/BepInEx/LogOutput.log" 'CFC_COOKING_CREDIT_PASS'
+        foreach ($role in 'server','client') {
+            $credit = Select-String -LiteralPath "$root/$role/BepInEx/LogOutput.log" -Pattern 'CFC_COOKING_CREDIT_PASS'
+            if (!$credit) { throw "Missing cooking credit result on $role" }
+            $credit.Line
+        }
+    }
     Get-Content -LiteralPath "$root/client/BepInEx/LogOutput.log" | Select-String 'CFC_SYNC_'
 }
 finally {

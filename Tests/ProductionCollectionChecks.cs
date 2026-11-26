@@ -150,7 +150,7 @@ internal static partial class ProductionWorkflow
                 items.Count(i => WorldPrefab(i) == station.m_overCookedItem.name) == 1 &&
                 items.Single(i => WorldPrefab(i) == recipe.m_to.name).m_itemData.m_cheated &&
                 !items.Single(i => WorldPrefab(i) == station.m_overCookedItem.name).m_itemData.m_cheated &&
-                items.All(i => i.m_itemData.m_crafterID == f.Player.GetPlayerID() &&
+                items.All(i => i.m_itemData.m_crafterID == ZNet.GetUID() &&
                     i.m_itemData.m_crafterName == f.Player.GetPlayerName() &&
                     i.m_itemData.m_durability == i.m_itemData.m_shared.m_maxDurability && i.GetComponent<ZNetView>().IsValid()),
                 "Cooked/burnt world drops lost their native provenance or amount: " +

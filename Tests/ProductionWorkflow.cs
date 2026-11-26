@@ -786,7 +786,7 @@ internal static partial class ProductionWorkflow
         private readonly Action<string> log;
         private readonly List<GameObject> spawned = new();
         private readonly List<Container> chests = new();
-        private readonly Vector3 position = new(500f, 150f, 500f);
+        private readonly Vector3 position;
         private readonly Player oldPlayer = Player.m_localPlayer;
         private readonly bool oldLocalExists = Player.m_localPlayerExists;
         private readonly KeyboardShortcut oldShortcut = Plugin.FillAllKey.Value;
@@ -800,7 +800,11 @@ internal static partial class ProductionWorkflow
         internal int Passed;
         internal bool FineDining;
 
-        internal Fixture(Action<string> log) => this.log = log;
+        internal Fixture(Action<string> log, Vector3? position = null)
+        {
+            this.log = log;
+            this.position = position ?? new Vector3(500f, 150f, 500f);
+        }
 
         internal void Initialize()
         {

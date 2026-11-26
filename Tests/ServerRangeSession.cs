@@ -3,12 +3,13 @@ using System.Collections;
 using System.IO;
 using System.Linq;
 using BepInEx;
+using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
 
 namespace CraftFrom.Tests;
 
-// Two disposable installations share only the port and the signal that the client saw zero.
+// Disposable client and server installations share a directory for test coordination.
 internal static class ServerRangeSession
 {
     private static string Shared => Directory.GetParent(Paths.GameRootPath)?.FullName;
@@ -19,6 +20,7 @@ internal static class ServerRangeSession
     {
         string signal = Path.Combine(Shared, "client-saw-zero");
         bool admin = File.Exists(Path.Combine(Shared, "admin-test"));
+        bool cookingCredit = Environment.GetCommandLineArgs().Contains("-cfc-cooking-credit");
         float deadline = Time.realtimeSinceStartup + 180f;
         if (Path.GetFileName(Paths.GameRootPath) == "server")
         {
@@ -34,6 +36,8 @@ internal static class ServerRangeSession
             }
             Plugin.SearchRange.Value = 67;
             log("CFC_SYNC_SERVER_CHANGED 67");
+            if (cookingCredit)
+                yield return CookingCredit(ProductionWorkflow.ServerCookingCredit(Shared, log), log);
             yield break;
         }
         FejdStartup startup = null;
@@ -45,6 +49,7 @@ internal static class ServerRangeSession
         if (!startup || Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3)
         { log("CFC_SYNC_FAIL client baseline"); yield break; }
         var profile = new PlayerProfile("cfc_sync_probe", FileHelpers.FileSource.Local);
+        if (cookingCredit) profile.m_firstSpawn = false;
         profile.SetName("CFC Sync Probe");
         profile.Save();
         Game.SetProfile("cfc_sync_probe", FileHelpers.FileSource.Local);
@@ -74,10 +79,28 @@ internal static class ServerRangeSession
         if (admin) Plugin.SearchRange.Value = 58;
         while (ChestCatalog.Range != 67 && Time.realtimeSinceStartup < deadline) yield return null;
         if (ChestCatalog.Range != 67 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL live update"); yield break; }
+        if (cookingCredit)
+        {
+            yield return CookingCredit(ProductionWorkflow.ClientCookingCredit(Shared, log), log);
+            if (!File.Exists(Path.Combine(Shared, "cooking-credited"))) yield break;
+        }
         Game.instance.Logout(save: false);
         while (Plugin.SearchRange.Value != 83 && Time.realtimeSinceStartup < deadline) yield return null;
         if (Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL disconnect restore"); yield break; }
         log("CFC_SYNC_SESSION_PASS server 0 -> 67, local 83 restored, client rows 3, admin=" + admin);
+        // The launcher reads the result from disk. Quit can precede BepInEx's periodic flush.
+        foreach (var disk in BepInEx.Logging.Logger.Listeners.OfType<DiskLogListener>()) disk.LogWriter.Flush();
         Application.Quit();
+    }
+
+    private static IEnumerator CookingCredit(IEnumerator probe, Action<string> log)
+    {
+        using (probe as IDisposable)
+            while (true)
+            {
+                try { if (!probe.MoveNext()) break; }
+                catch (Exception error) { log("CFC_SYNC_FAIL cooking credit: " + error); yield break; }
+                yield return probe.Current;
+            }
     }
 }
