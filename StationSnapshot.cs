@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using HarmonyLib;
 
 namespace CraftFrom;
@@ -23,15 +22,24 @@ internal sealed class StationSnapshot
     {
         ZDOExtraData.GetData(state.m_uid, out var floats, out var vectors, out var rotations, out var ints,
             out var longs, out var strings, out var bytes, out _);
-        foreach (var pair in floats.ToArray()) ZDOExtraData.RemoveFloat(state.m_uid, pair.Key);
-        foreach (var pair in vectors.ToArray()) ZDOExtraData.RemoveVec3(state.m_uid, pair.Key);
-        foreach (var pair in rotations.ToArray()) ZDOExtraData.RemoveQuaternion(state.m_uid, pair.Key);
-        foreach (var pair in ints.ToArray()) ZDOExtraData.RemoveInt(state.m_uid, pair.Key);
-        foreach (var pair in longs.ToArray()) ZDOExtraData.RemoveLong(state.m_uid, pair.Key);
-        foreach (var pair in strings.ToArray()) ZDOExtraData.RemoveString(state.m_uid, pair.Key);
-        foreach (var pair in bytes.ToArray()) ZDOExtraData.RemoveByteArray(state.m_uid, pair.Key);
+        foreach (int key in CopyKeys(floats)) ZDOExtraData.RemoveFloat(state.m_uid, key);
+        foreach (int key in CopyKeys(vectors)) ZDOExtraData.RemoveVec3(state.m_uid, key);
+        foreach (int key in CopyKeys(rotations)) ZDOExtraData.RemoveQuaternion(state.m_uid, key);
+        foreach (int key in CopyKeys(ints)) ZDOExtraData.RemoveInt(state.m_uid, key);
+        foreach (int key in CopyKeys(longs)) ZDOExtraData.RemoveLong(state.m_uid, key);
+        foreach (int key in CopyKeys(strings)) ZDOExtraData.RemoveString(state.m_uid, key);
+        foreach (int key in CopyKeys(bytes)) ZDOExtraData.RemoveByteArray(state.m_uid, key);
         values.SetPos(0);
         state.Deserialize(values);
         Dirty(state);
+    }
+
+    // GetData exposes the live key arrays. Removing a key shifts the remaining entries.
+    private static int[] CopyKeys<T>(FastIterableKeyValues<int, T> entries)
+    {
+        if (entries.Count == 0) return Array.Empty<int>();
+        var keys = new int[entries.Count];
+        for (int i = 0; i < keys.Length; i++) keys[i] = entries[i].Key;
+        return keys;
     }
 }
