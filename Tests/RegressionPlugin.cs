@@ -43,6 +43,7 @@ public sealed class RegressionPlugin : BaseUnityPlugin
             Logger.LogError("CFC_REGRESSION_FAIL runtime did not initialize");
             yield break;
         }
+        using var unlockMessages = new DedicatedUnlockMessages();
         if (Environment.GetCommandLineArgs().Contains("-cfc-pov-only"))
         {
             var suite = PovChecks.RunSuite(message => Logger.LogInfo(message));
