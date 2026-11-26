@@ -3,3 +3,5 @@ obj/
 .idea/
 *.user
 Thunderstore/*.zip
+Tests/artifacts/
+Tests/verification-*.json

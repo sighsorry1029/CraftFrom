@@ -22,6 +22,7 @@ $files = [ordered]@{
     'README.md'            = Join-Path $assets 'README.md'
     'CHANGELOG.md'         = Join-Path $assets 'CHANGELOG.md'
     'icon.png'             = Join-Path $assets 'icon.png'
+    'LICENSE'              = Join-Path $project 'LICENSE'
     'CraftFrom.English.yml' = Join-Path $project 'translations/English.yml'
     'ServerSync.LICENSE.txt' = Join-Path $project 'Libs/ServerSync.LICENSE.txt'
     'YamlDotNet.LICENSE.txt' = Join-Path $project 'Libs/YamlDotNet.LICENSE.txt'

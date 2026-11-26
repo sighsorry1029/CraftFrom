@@ -1,0 +1,71 @@
+diff --git a/ConfigSync.cs b/ConfigSync.cs
+index 7d97232..e5da625 100644
+--- a/ConfigSync.cs
++++ b/ConfigSync.cs
+@@ -1 +1 @@
+-﻿using System;
++using System;
+@@ -264 +263,0 @@ public class ConfigSync
+-				MethodInfo? listContainsId = AccessTools.DeclaredMethod(typeof(ZNet), "ListContainsId");
+@@ -290 +289 @@ public class ConfigSync
+-							return listContainsId is null ? adminList.Contains(client) : (bool)listContainsId.Invoke(ZNet.instance, new object[] { adminList, client });
++							return ZNet.instance.IsAdmin(client);
+@@ -349,3 +348 @@ public class ConfigSync
+-				MethodInfo? listContainsId = AccessTools.DeclaredMethod(typeof(ZNet), "ListContainsId");
+-				SyncedList adminList = (SyncedList)AccessTools.DeclaredField(typeof(ZNet), "m_adminList").GetValue(ZNet.instance);
+-				bool exempt = listContainsId is null ? adminList.Contains(client) : (bool)listContainsId.Invoke(ZNet.instance, new object[] { adminList, client });
++				bool exempt = ZNet.instance.IsAdmin(client);
+@@ -796 +793,9 @@ public class ConfigSync
+-				if ((methodHash == "PeerInfo".GetStableHashCode() || methodHash == "RoutedRPC".GetStableHashCode() || methodHash == "ZDOData".GetStableHashCode()) && !finished)
++				// Valheim 1.0.7 registers these initial/periodic data handlers while receiving PeerInfo.
++				// Keep their data behind the buffered PeerInfo and native VersionMatch marker.
++				if (!finished && (methodHash == "PeerInfo".GetStableHashCode()
++					|| methodHash == "RoutedRPC".GetStableHashCode()
++					|| methodHash == "ZDOData".GetStableHashCode()
++					|| methodHash == "PlayerList".GetStableHashCode()
++					|| methodHash == "HistoricalPlayerList".GetStableHashCode()
++					|| methodHash == "AdminList".GetStableHashCode()
++					|| methodHash == "NetTime".GetStableHashCode()))
+@@ -886,3 +891 @@ public class ConfigSync
+-					MethodInfo? listContainsId = AccessTools.DeclaredMethod(typeof(ZNet), "ListContainsId");
+-					SyncedList adminList = (SyncedList)AccessTools.DeclaredField(typeof(ZNet), "m_adminList").GetValue(ZNet.instance);
+-					entries.Add(new PackageEntry { section = "Internal", key = "lockexempt", type = typeof(bool), value = listContainsId is null ? adminList.Contains(rpc.GetSocket().GetHostName()) : listContainsId.Invoke(ZNet.instance, new object[] { adminList, rpc.GetSocket().GetHostName() }) });
++					entries.Add(new PackageEntry { section = "Internal", key = "lockexempt", type = typeof(bool), value = ZNet.instance.IsAdmin(rpc.GetSocket().GetHostName()) });
+diff --git a/ServerSync.CraftFrom.csproj b/ServerSync.CraftFrom.csproj
+new file mode 100644
+index 0000000..17d27a7
+--- /dev/null
++++ b/ServerSync.CraftFrom.csproj
+@@ -0,0 +1,32 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <TargetFramework>net48</TargetFramework>
++    <OutputType>Library</OutputType>
++    <RootNamespace>ServerSync</RootNamespace>
++    <AssemblyName>ServerSync</AssemblyName>
++    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
++    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
++    <LangVersion>12.0</LangVersion>
++    <Nullable>enable</Nullable>
++    <ImplicitUsings>disable</ImplicitUsings>
++    <Deterministic>true</Deterministic>
++    <PathMap>$(MSBuildProjectDirectory)=/_/ServerSync</PathMap>
++  </PropertyGroup>
++  <ItemGroup>
++    <Compile Include="ConfigSync.cs" />
++    <Compile Include="Properties/AssemblyInfo.cs" />
++    <Reference Include="BepInEx"><HintPath>$(BepInExCorePath)/BepInEx.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="0Harmony"><HintPath>$(BepInExCorePath)/0Harmony.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="assembly_valheim"><HintPath>$(GameManagedPath)/assembly_valheim.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="assembly_utils"><HintPath>$(GameManagedPath)/assembly_utils.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="UnityEngine"><HintPath>$(GameManagedPath)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameManagedPath)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="UnityEngine.UI"><HintPath>$(GameManagedPath)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
++    <Reference Include="Unity.TextMeshPro"><HintPath>$(GameManagedPath)/Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
++  </ItemGroup>
++  <Target Name="ValidateReferenceInputs" BeforeTargets="ResolveAssemblyReferences">
++    <Error Condition="!Exists('$(GameManagedPath)/assembly_valheim.dll')" Text="Set GameManagedPath to the original Valheim 1.0.7 Managed directory." />
++    <Error Condition="!Exists('$(BepInExCorePath)/BepInEx.dll') or !Exists('$(BepInExCorePath)/0Harmony.dll')" Text="Set BepInExCorePath to the BepInEx 5 core directory." />
++    <Error Condition="'$(DeployToGame)' == 'true'" Text="ServerSync is a library baseline and must not be deployed independently. Use DeployToGame=false." />
++  </Target>
++</Project>
