@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>CraftFrom</AssemblyName>
+    <Authors>sighsorry</Authors>
+    <Company>sighsorry</Company>
+    <Version>0.1.0</Version>
+    <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
+    <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
+    <CorePath>$(GamePath)\BepInEx\core</CorePath>
+    <GamePluginPath Condition="'$(GamePluginPath)' == ''">$(GamePath)\BepInEx\plugins</GamePluginPath>
+    <PackageOutputDirectory Condition="'$(PackageOutputDirectory)' == ''">$(MSBuildProjectDirectory)/Thunderstore</PackageOutputDirectory>
+    <PowerShellExe Condition="'$(PowerShellExe)' == '' And '$(OS)' == 'Windows_NT'">powershell.exe</PowerShellExe>
+    <PowerShellExe Condition="'$(PowerShellExe)' == ''">pwsh</PowerShellExe>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
+         Vendored DLL SHA-256 b4dd786997f4e90d770f09ef3e9d64154754fe7e8edfb4841795751895b35846. -->
+    <EmbeddedResource Include="Libs\ServerSync.LICENSE.txt" LogicalName="CraftFrom.ServerSync.LICENSE.txt" />
+    <EmbeddedResource Include="Libs\YamlDotNet.LICENSE.txt" LogicalName="CraftFrom.YamlDotNet.LICENSE.txt" />
+    <EmbeddedResource Include="translations\*.yml" LogicalName="CraftFrom.translations.%(Filename)%(Extension)" />
+    <PackageReference Include="YamlDotNet" Version="16.3.0" PrivateAssets="all" ExcludeAssets="runtime" />
+    <Reference Include="ServerSync" HintPath="Libs\ServerSync.dll" Private="false" />
+    <PackageReference Include="ILRepack.Lib.MSBuild.Task" Version="2.0.44.1" PrivateAssets="all" />
+    <Reference Include="System.Numerics" />
+    <Compile Remove="Tests/**/*.cs" />
+    <Reference Include="$(CorePath)\BepInEx.dll;$(CorePath)\0Harmony.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\assembly_guiutils.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll;$(ManagedPath)\UnityEngine.UI.dll;$(ManagedPath)\UnityEngine.UIModule.dll;$(ManagedPath)\Unity.TextMeshPro.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\UnityEngine.TextRenderingModule.dll;$(ManagedPath)\UnityEngine.PhysicsModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="DeployPlugin" AfterTargets="MergeCraftFrom" Condition="'$(DeployToGame)' == 'true' and '$(Configuration)' == 'Debug'">
+    <MakeDir Directories="$(GamePluginPath)" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginPath)" />
+  </Target>
+  <Target Name="PackageCraftFrom" AfterTargets="MergeCraftFrom" Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="&quot;$(PowerShellExe)&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/build/Package-Mod.ps1&quot; -AssemblyPath &quot;$(TargetPath)&quot; -OutputDirectory &quot;$(PackageOutputDirectory)&quot;" />
+  </Target>
+</Project>

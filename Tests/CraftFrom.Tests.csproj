@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
+    <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CraftFrom.csproj" Private="false">
+      <!-- A solution build shares the main project's deployment settings and output. -->
+      <AdditionalProperties Condition="'$(BuildingSolutionFile)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true' and '$(DeployToGame)' == 'true'">DeployToGame=false</AdditionalProperties>
+    </ProjectReference>
+    <Reference Include="$(GamePath)\BepInEx\core\BepInEx.dll;$(GamePath)\BepInEx\core\0Harmony.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\assembly_guiutils.dll;$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\Splatform.dll;$(ManagedPath)\UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\UnityEngine.UI.dll;$(ManagedPath)\UnityEngine.UIModule.dll;$(ManagedPath)\Unity.TextMeshPro.dll;$(ManagedPath)\UnityEngine.ImageConversionModule.dll" Private="false" />
+  </ItemGroup>
+</Project>

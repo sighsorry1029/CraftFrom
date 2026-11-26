@@ -1,0 +1,7 @@
+{
+  "name": "CraftFrom",
+  "version_number": "0.1.0",
+  "website_url": "https://github.com/sighsorry1029/CraftFrom",
+  "description": "Craft, upgrade and build from nearby chests. See how many materials you can use, fill smelters and other stations with one shortcut, and collect all finished food from a cooking rack or oven.",
+  "dependencies": ["denikson-BepInExPack_Valheim-5.4.2360"]
+}
