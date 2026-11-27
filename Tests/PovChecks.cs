@@ -24,11 +24,87 @@ internal static class PovChecks
 
     internal static IEnumerator RunSuite(Action<string> log)
     {
-        Run(log);
-        ProductionOwnershipWorkflow.Exercise(log, true);
-        var placement = BuildingWorkflow.PovDiscountedPlacement(log);
-        using (placement as IDisposable)
-            while (placement.MoveNext()) yield return placement.Current;
+        bool previous = Plugin.RequirePoVChestNodes.Value;
+        try
+        {
+            Plugin.RequirePoVChestNodes.Value = true;
+            Run(log);
+            ProductionOwnershipWorkflow.Exercise(log, true);
+            var placement = BuildingWorkflow.PovDiscountedPlacement(log);
+            using (placement as IDisposable)
+                while (placement.MoveNext()) yield return placement.Current;
+        }
+        finally { Plugin.RequirePoVChestNodes.Value = previous; }
+    }
+
+    private static void OrdinaryRepair(MaterialApiChecks.Fixture f, BepInEx.BaseUnityPlugin repair, Action<string> log)
+    {
+        var assembly = repair.GetType().Assembly;
+        var costs = assembly.GetType("RepairRequiresMaterials.RepairCostSystem", true);
+        var service = assembly.GetType("RepairRequiresMaterials.RepairService", true);
+        var quote = AccessTools.DeclaredMethod(costs, "TryGetRepairPreview");
+        var repairAll = AccessTools.DeclaredMethod(service, "RepairAllAffordable");
+        var update = AccessTools.DeclaredMethod(service, "UpdatePendingRepair");
+        var skillFree = (BepInEx.Configuration.ConfigEntryBase)AccessTools.Field(repair.GetType(), "EnableCraftingSkillFreeRepairs").GetValue(null);
+        var previousSkill = skillFree.BoxedValue;
+        var player = f.Player;
+        var currentStation = AccessTools.Field(typeof(Player), "m_currentStation");
+        var previousStation = player.GetCurrentCraftingStation();
+        var bow = f.Add(f.Bag, "Bow", 1);
+        bow.m_durability = 0;
+        var wood = f.Add(f.Left, "Wood", 30);
+        var leather = f.Add(f.Left, "LeatherScraps", 30);
+        f.SaveNativeSource();
+        var bench = f.Spawn(ZNetScene.instance.GetPrefab("piece_workbench"), player.transform.position + Vector3.left).GetComponent<CraftingStation>();
+        bench.m_craftRequireRoof = bench.m_craftRequireFire = false;
+        currentStation.SetValue(player, bench);
+
+        object Quote()
+        {
+            var args = new object[] { player, bow, null, null };
+            Check((bool)quote.Invoke(null, args) && args[2] != null, "RRM bow repair preview missing");
+            return args[2];
+        }
+        void Finish()
+        {
+            update.Invoke(null, null);
+            MaterialOperations.Update();
+            update.Invoke(null, null);
+        }
+        try
+        {
+            skillFree.BoxedValue = Enum.Parse(skillFree.SettingType, "Off");
+            var locked = Quote();
+            Check(!(bool)AccessTools.DeclaredMethod(costs, "CanAfford").Invoke(null, new[] { player, locked }),
+                "An ordinary repair could use chest materials without its node");
+            Plugin.RequirePoVChestNodes.Value = false;
+            var rows = ((IEnumerable)Traverse.Create(Quote()).Property("Costs").GetValue()).Cast<object>()
+                .Select(row => Traverse.Create(row)).ToDictionary(row => row.Property("ResourcePrefabName").GetValue<string>(),
+                    row => row.Property("RequiredAmount").GetValue<int>());
+            Check(rows.Count > 0 && rows.Values.All(n => n > 0), "RRM bow repair gave an empty bill");
+            repairAll.Invoke(null, new object[] { player });
+            Plugin.RequirePoVChestNodes.Value = true;
+            Finish();
+            Check(bow.m_durability == 0 && wood.m_stack == 30 && leather.m_stack == 30,
+                "A queued ordinary repair spent chest materials after the node requirement was restored");
+            Plugin.RequirePoVChestNodes.Value = false;
+            repairAll.Invoke(null, new object[] { player });
+            Finish();
+            int Required(string prefab) => rows.TryGetValue(prefab, out var n) ? n : 0;
+            Check(bow.m_durability == bow.GetMaxDurability() && wood.m_stack == 30 - Required("Wood") &&
+                leather.m_stack == 30 - Required("LeatherScraps"), "Ordinary repair did not pay the displayed chest cost");
+            log("CFC_POV ordinary repair quote, policy change while queued, and exact chest payment passed");
+        }
+        finally
+        {
+            Plugin.RequirePoVChestNodes.Value = true;
+            skillFree.BoxedValue = previousSkill;
+            currentStation.SetValue(player, previousStation);
+            f.Bag.RemoveItem(bow);
+            f.Left.RemoveItem(wood);
+            f.Left.RemoveItem(leather);
+            f.SaveNativeSource();
+        }
     }
 
     private static void Run(Action<string> log)
@@ -37,6 +113,8 @@ internal static class PovChecks
         using var f = new MaterialApiChecks.Fixture(log);
         f.Initialize();
         var p = f.Player;
+        if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue("sighsorry.RepairRequiresMaterials", out var repair))
+            OrdinaryRepair(f, repair.Instance, log);
         Action<string,float> Set = AddStat;
         var wood = ObjectDB.instance.GetItemPrefab("Wood").GetComponent<ItemDrop>();
         var recipe = ScriptableObject.CreateInstance<Recipe>();
@@ -53,6 +131,16 @@ internal static class PovChecks
             Check(API.TryGetRecipeRequirement(p, recipe, null, 1, 1, 0, out int available, out int needed, out _) &&
                 available == 0 && needed == 2, "External recipe quote ignored the locked chest node");
             Check(RecipePlanner.Preview(p, recipe, 1, 1, null) == null && BuildingPlanner.Plan(p, piece, sources) == null, "Locked chest contributed materials");
+            Plugin.RequirePoVChestNodes.Value = false;
+            try
+            {
+                Check(API.TryGetRecipeRequirement(p, recipe, null, 1, 1, 0, out available, out needed, out _) &&
+                    available == needed && needed == 2 && RecipePlanner.Plan(p, recipe, 1, 1, sources) != null &&
+                    BuildingPlanner.Plan(p, piece, sources) != null, "Disabling the node requirement did not open chest materials");
+            }
+            finally { Plugin.RequirePoVChestNodes.Value = true; }
+            Check(RecipePlanner.Preview(p, recipe, 1, 1, null) == null && RecipePlanner.Plan(p, recipe, 1, 1, sources) == null &&
+                BuildingPlanner.Plan(p, piece, sources) == null, "Requiring nodes again left chest materials available");
             Set("ChestsBuilding", 1);
             Check(!PathOfValheiman.ChestsFor(recipe) && BuildingPlanner.Plan(p, piece, sources) != null, "Building-only entitlement leaked across actions");
             Set("CraftFromChests", 1);
@@ -151,9 +239,21 @@ internal static class PovChecks
                 equipment.m_durability = 1;
                 var direct = PathOfValheiman.Method("Loot.UniqueRepair", "RepairAtAnvil", typeof(Container), typeof(ItemDrop.ItemData), typeof(string).MakeByRefType());
                 var args = new object[] { anvil, equipment, null };
+                var looseDust = f.Add(f.Left, "PT_AzuriteDust", repairCost);
+                f.SaveNativeSource();
                 Check((bool)direct.Invoke(null, args) && equipment.m_durability == equipment.GetMaxDurability(), "Direct anvil repair failed: " + args[2]);
                 long expected = (long)int.MaxValue + 10 - 2L * repairCost;
-                Check(av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected, "Direct anvil repair charged an incorrect amount");
+                Check(av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected && f.Left.ContainsItem(looseDust),
+                    "Direct anvil repair spent locked chest dust or charged an incorrect amount");
+                Plugin.RequirePoVChestNodes.Value = false;
+                try
+                {
+                    equipment.m_durability = 1;
+                    Check((bool)direct.Invoke(null, args) && equipment.m_durability == equipment.GetMaxDurability() &&
+                        !f.Left.ContainsItem(looseDust) && av.GetString("pt.anvil.stock.v1") == "PT_AzuriteDust=" + expected,
+                        "Disabling the repair node requirement did not spend chest dust exactly once");
+                }
+                finally { Plugin.RequirePoVChestNodes.Value = true; }
                 equipment.m_durability = 1;
                 float radius = Plugin.SearchRange.Value;
                 try

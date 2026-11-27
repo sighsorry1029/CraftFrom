@@ -16,17 +16,23 @@ namespace CraftFrom;
 [BepInIncompatibility("aedenthorn.CraftFromContainers")]
 [BepInIncompatibility("toxo.craftfromchests")]
 [HarmonyPatch]
-internal sealed class Plugin : BaseUnityPlugin
+internal sealed partial class Plugin : BaseUnityPlugin
 {
     internal const string Id = "sighsorry.CraftFrom";
     internal const string ModName = "CraftFrom";
-    private const string PluginVersion = "0.1.0";
+    private const string General = "1 - General";
+    private const string Client = "2 - Client";
+    private const string Compatibility = "99 - compatibility";
     internal static ConfigEntry<float> SearchRange;
+    internal static ConfigEntry<bool> RequirePoVChestNodes;
     private static readonly ConfigSync Sync = new(Id) { DisplayName = "CraftFrom", CurrentVersion = PluginVersion, IsLocked = true };
     private static SyncedConfigEntry<float> syncedRange;
-    // ServerSync retains a local base value once this particular entry has been received.
-    internal static float ActiveSearchRange => ZNet.instance && !ZNet.instance.IsServer() &&
-        (!Sync.InitialSyncDone || syncedRange?.LocalBaseValue == null) ? 0f : SearchRange.Value;
+    private static SyncedConfigEntry<bool> syncedPoVNodes;
+    // An older server may synchronize the radius without sending the PoV setting.
+    private static bool AwaitingServer(OwnConfigEntryBase entry) => ZNet.instance && !ZNet.instance.IsServer() &&
+        (!Sync.InitialSyncDone || entry?.LocalBaseValue == null);
+    internal static float ActiveSearchRange => AwaitingServer(syncedRange) ? 0f : SearchRange.Value;
+    internal static bool PoVChestNodesRequired => AwaitingServer(syncedPoVNodes) || RequirePoVChestNodes?.Value != false;
     internal const float MaximumSearchRange = 100f;
     internal static ConfigEntry<KeyboardShortcut> FillAllKey;
     internal static ConfigEntry<bool> ShowInputOrderHint;
@@ -53,13 +59,18 @@ internal sealed class Plugin : BaseUnityPlugin
         public string DispName => ModText.Get(nameKey);
         public string Description => ModText.Get(descriptionKey) + " " + ModText.Get(scopeKey);
 
-        internal ConfigurationManagerAttributes(string key, bool synced, int? order)
+        internal ConfigurationManagerAttributes(string section, string key, bool synced, int? order)
         {
             nameKey = key + "_name";
             descriptionKey = key + "_description";
             scopeKey = synced ? "scope_server" : "scope_client";
-            categoryKey = synced ? "category_general" : "category_client";
-            CategoryOrder = synced ? 2 : 1;
+            (categoryKey, CategoryOrder) = section switch
+            {
+                General => ("category_general", 2),
+                Client => ("category_client", 1),
+                Compatibility => ("category_compatibility", 0),
+                _ => throw new ArgumentOutOfRangeException(nameof(section))
+            };
             Order = order;
         }
     }
@@ -68,7 +79,7 @@ internal sealed class Plugin : BaseUnityPlugin
         AcceptableValueBase range = null, bool synced = false) =>
         Config.Bind(section, key, value, new ConfigDescription(
             ModText.EnglishText(key + "_description") + " " + ModText.EnglishText(synced ? "scope_server" : "scope_client"),
-            range, new ConfigurationManagerAttributes(key, synced, order)));
+            range, new ConfigurationManagerAttributes(section, key, synced, order)));
 
     private static bool IsBuildingPatch(Type type) => type == typeof(BuildingExecution) || type == typeof(BuildingDisplay) ||
         type.DeclaringType != null && IsBuildingPatch(type.DeclaringType);
@@ -83,26 +94,29 @@ internal sealed class Plugin : BaseUnityPlugin
 
     // ServerSync lets remote admins edit the live setting. Their personal config file still belongs to them.
     [HarmonyPatch(typeof(ConfigEntryBase), nameof(ConfigEntryBase.GetSerializedValue)), HarmonyPostfix]
-    private static void SerializeLocalRadius(ConfigEntryBase __instance, ref string __result)
+    private static void SerializeLocalSettings(ConfigEntryBase __instance, ref string __result)
     {
-        if (ReferenceEquals(__instance, SearchRange) && syncedRange?.LocalBaseValue is float local && !Sync.IsLocked)
-            __result = TomlTypeConverter.ConvertToString(local, typeof(float));
+        var entry = ReferenceEquals(__instance, SearchRange) ? (OwnConfigEntryBase)syncedRange :
+            ReferenceEquals(__instance, RequirePoVChestNodes) ? syncedPoVNodes : null;
+        if (entry?.LocalBaseValue is object local && !Sync.IsLocked)
+            __result = TomlTypeConverter.ConvertToString(local, __instance.SettingType);
     }
 
     private void Awake()
     {
         Log = Logger;
         ModText.Initialize(Info.Location);
-        const string general = "1 - General";
-        SearchRange = Bind(general, "SearchRange", 40f, range: new AcceptableValueRange<float>(0f, MaximumSearchRange), synced: true);
+        SearchRange = Bind(General, "SearchRange", 40f, range: new AcceptableValueRange<float>(0f, MaximumSearchRange), synced: true);
         syncedRange = Sync.AddConfigEntry(SearchRange);
         syncedRange.SynchronizedConfig = true;
-        const string client = "2 - Client";
-        FillAllKey = Bind(client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift), 5);
-        ShowInputOrderHint = Bind(client, "ShowInputOrderHint", true, 4);
-        ShowStationIconsAndTimers = Bind(client, "ShowStationIconsAndTimers", true, 3);
-        HoverRows = Bind(client, "Rows", 2, 2, new AcceptableValueRange<int>(0, 4));
-        HoverScale = Bind(client, "Scale", 1f, 1, new AcceptableValueRange<float>(0.5f, 2f));
+        FillAllKey = Bind(Client, "FillAllKey", new KeyboardShortcut(UnityEngine.KeyCode.LeftShift), 5);
+        ShowInputOrderHint = Bind(Client, "ShowInputOrderHint", true, 4);
+        ShowStationIconsAndTimers = Bind(Client, "ShowStationIconsAndTimers", true, 3);
+        HoverRows = Bind(Client, "Rows", 2, 2, new AcceptableValueRange<int>(0, 4));
+        HoverScale = Bind(Client, "Scale", 1f, 1, new AcceptableValueRange<float>(0.5f, 2f));
+        RequirePoVChestNodes = Bind(Compatibility, "RequirePoVChestNodes", true, synced: true);
+        syncedPoVNodes = Sync.AddConfigEntry(RequirePoVChestNodes);
+        syncedPoVNodes.SynchronizedConfig = true;
         patches = new Harmony(Id);
         try
         {

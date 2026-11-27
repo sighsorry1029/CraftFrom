@@ -1,23 +1,41 @@
 # CraftFrom
 
-CraftFrom lets you craft, upgrade, build and stock production facilities from nearby chests in Valheim. Recipe counts include the materials you can actually spend. Hold **Left Shift + E** to fill a station or collect finished food from a cooking rack.
+Craft, upgrade and build using materials from your inventory and nearby player-built chests.
 
-For multiplayer, install the same version on the server and participating clients. The server controls the chest radius, which defaults to 40 metres. [Installation, controls and compatibility](Thunderstore/README.md)
+![Cooking rack showing which food will go in next](https://i.ibb.co/mrKndNVs/craftfromcookingstation.png)
 
-## Build
+*The cooking rack uses the first food it accepts in your inventory, starting at the top left and moving left to right across each row.*
 
-Use the .NET SDK with .NET Framework 4.8 targeting support and a local Valheim installation with BepInEx 5. The solution references the game's installed assemblies. Run the following command from the repository root.
+![Smelter showing available ore and highlighting the next input](https://i.ibb.co/m5SkMjc2/craftfromsmelter1.png)
 
-```powershell
-dotnet build CraftFrom.sln -c Debug
-```
+*The smelter follows the same order. The gold name marks the next ore, and ×N shows how much of each ore is available.*
 
-The merged plugin is `bin/Debug/net48/CraftFrom.dll`. For a non-default Steam library, pass `-p:GamePath="D:/SteamLibrary/steamapps/common/Valheim"`. Add `-p:DeployToGame=true` to copy the Debug DLL into that installation's `BepInEx/plugins` folder.
+## Using stations
 
-Other mods can preview materials and request transactions through the [integration API](docs/material-api.md).
+Point at a station to preview its inputs. Cooking racks, smelters and fermenters also show timers.
 
-The build uses a pinned ServerSync DLL. To reconstruct its source, check out the [upstream revision](https://github.com/blaxxun-boop/ServerSync/tree/c57c2aa54e07cdcc7630d6068699ea781622323e) and apply the [source patch](Libs/ServerSync-source.patch) with `git apply --unidiff-zero --ignore-space-change`. The included `ServerSync.CraftFrom.csproj` takes `GameManagedPath` and `BepInExCorePath` as build properties.
+- **E** adds one item. Once your inventory has no suitable items left, the station tries chest ingredients in its usual order, starting with the nearest eligible chest for each ingredient.
+- **Left Shift + E** fills the station. At the food input on a cooking rack or oven, it collects all cooked and burnt food first. If nothing is ready, it fills the empty slots.
 
-## License
+Change the shortcut and hover display in `BepInEx/config/sighsorry.CraftFrom.cfg`.
 
-Copyright © 2026 sighsorry. CraftFrom source code is licensed under the [GNU General Public License, version 3 only](LICENSE). ServerSync and YamlDotNet retain their respective licenses. [ServerSync notice](Libs/ServerSync.LICENSE.txt) · [YamlDotNet notice](Libs/YamlDotNet.LICENSE.txt)
+## Compatibility
+
+| Mod | What changes in game |
+| --- | --- |
+| Backpacks, BowsBeforeHoes, Jewelcrafting | CraftFrom can use materials from backpacks, quivers and eligible Jewelcrafting bags you carry. |
+| ItemDrawers | Nearby drawers can supply materials just like chests. |
+| WardIsLove, STU Ward | CraftFrom checks the player's ward permissions before drawing from protected storage. |
+| Epic Loot | Nearby materials can cover enchanting table costs. Epic Loot handles payment when its stash contains items or another inventory provider is active. |
+| Path of Valheiman | Crafting, upgrades, building and runic repairs use nearby chests once you unlock the matching skill. The server can turn off `RequirePoVChestNodes` to allow chest use from the start. The rune table can also draw from its anvil and rune vault. |
+| Infinity Hammer | Nearby chests can supply ordinary single-piece builds. Infinity Hammer handles blueprints, terrain edits and free placement. |
+| FineDining, ValheimCuisine | FineDining shows its station timers alongside shared input previews. Without FineDining, CraftFrom shows progress on ValheimCuisine's Freydis Collector. |
+
+These mods also use CraftFrom's API to share materials and ingredient counts.
+
+- **Groundwork** draws materials for grid planting, mass planting and forage recipes. **Homestead** can pull missing materials into blueprint plan and purchase chests.
+- **RepairRequiresMaterials** can pay for repairs from chests. Ordinary gear and runic gear follow the same `RequirePoVChestNodes` setting. **Valheim Enchantment System** can use an enchantment scroll from a chest.
+- **InventorySlots** includes chest stock in recipe counts and appearance-change costs. **VeiledRecipes** shows those counts for discovered ingredients while keeping unknown ingredients hidden.
+- **Trolling Fishing** makes the contents of a carried fishing rod's closed bag available as materials.
+
+[GitHub repository](https://github.com/sighsorry1029/CraftFrom)

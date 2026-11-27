@@ -13,10 +13,13 @@ right_key: "Right {key}"
 
 category_general: 1 - General
 category_client: 2 - Client
+category_compatibility: 99 - compatibility
 scope_server: "[Synced with Server]"
 scope_client: "[Client Only]"
 SearchRange_name: SearchRange
 SearchRange_description: Chest search radius around the player in metres. Zero uses only the player's inventory for crafting, building, facility inputs and material requests.
+RequirePoVChestNodes_name: Require Path of Valheiman chest nodes
+RequirePoVChestNodes_description: Require the matching Path of Valheiman skill node to draw from nearby chests for crafting, upgrades, building and repairs. Also applies to repairs with RepairRequiresMaterials. Turn off to use chests for these actions before unlocking the nodes.
 FillAllKey_name: FillAllKey
 FillAllKey_description: Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.
 ShowInputOrderHint_name: ShowInputOrderHint

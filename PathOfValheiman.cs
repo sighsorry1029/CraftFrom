@@ -191,8 +191,10 @@ internal static class PathOfValheiman
         if (!Active || !player || UnityEngine.Time.unscaledTime < nextRightsCheck) return;
         nextRightsCheck = UnityEngine.Time.unscaledTime + 0.25f;
         if (!InventoryGui.IsVisible() && !player.InPlaceMode()) return;
-        int rights = (generalChests() ? 1 : 0) | (buildingChests() ? 2 : 0) | (equipmentChests() ? 4 : 0) |
-            (supplyChests() ? 8 : 0) | (doublePot() ? 16 : 0);
+        int chestRights = Plugin.PoVChestNodesRequired
+            ? (generalChests() ? 1 : 0) | (buildingChests() ? 2 : 0) | (equipmentChests() ? 4 : 0) | (supplyChests() ? 8 : 0)
+            : 15;
+        int rights = chestRights | (doublePot() ? 16 : 0);
         float discount = reduction(player);
         if (rights == lastRights && discount == lastReduction) return;
         lastRights = rights;
@@ -204,8 +206,8 @@ internal static class PathOfValheiman
     internal static bool NormalCraft(Recipe r, ItemDrop.ItemData item) => !Active || !PovRunes.DeferredTable(Player.m_localPlayer) && !salvaging() && (item == null || pairs(r, item));
     internal static bool Packed(Player p, Piece piece) => Active && packed(p, piece);
     internal static bool Locked(ItemDrop.ItemData item) => Active && locked(item);
-    internal static bool ChestsFor(Recipe recipe) => !Active || recipeRights(recipe);
-    internal static bool ChestsFor(Piece piece) => !Active || pieceRights(piece);
+    internal static bool ChestsFor(Recipe recipe) => !Active || !Plugin.PoVChestNodesRequired || recipeRights(recipe);
+    internal static bool ChestsFor(Piece piece) => !Active || !Plugin.PoVChestNodesRequired || pieceRights(piece);
     internal static Piece.Requirement[] BuildCosts(Player player, Piece piece) =>
         Active && piece ? requirements(piece.m_resources, reduction(player)) : piece?.m_resources;
     internal static bool SpendSingle(Inventory inventory) => !Active || spendSingle(inventory);

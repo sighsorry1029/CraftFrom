@@ -27,7 +27,8 @@ function Stage($role, $install, $exe, $range, $rows) {
         ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination "$path/BepInEx/core" }
     Copy-Item -LiteralPath "$project/bin/Debug/net48/CraftFrom.dll", "$PSScriptRoot/bin/Debug/net48/CraftFrom.Tests.dll" -Destination "$path/BepInEx/plugins"
     Set-Content -LiteralPath "$path/BepInEx/config/sighsorry.CraftFrom.cfg" -Encoding ascii -Value @(
-        '[1 - General]', "SearchRange = $range", '', '[2 - Client]', "Rows = $rows")
+        '[1 - General]', "SearchRange = $range", '', '[2 - Client]', "Rows = $rows",
+        '', '[99 - compatibility]', ('RequirePoVChestNodes = ' + ($role -eq 'server').ToString().ToLowerInvariant()))
 }
 
 function Start-Probe($role, $exe, $extraArgs) {

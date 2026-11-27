@@ -12,10 +12,13 @@ right_key: "오른쪽 {key}"
 
 category_general: 1 - 일반
 category_client: 2 - 클라이언트
+category_compatibility: 99 - 호환성
 scope_server: "[서버와 동기화]"
 scope_client: "[클라이언트 전용]"
 SearchRange_name: 상자 탐색 반경
 SearchRange_description: 플레이어 주변에서 상자를 찾는 반경(미터)입니다. 0이면 제작·강화·건설·시설 투입과 다른 모드의 재료 요청에 플레이어 인벤토리만 사용합니다.
+RequirePoVChestNodes_name: Path of Valheiman 상자 사용 노드 필요
+RequirePoVChestNodes_description: 제작·강화·건설·수리에 주변 상자의 재료를 쓰려면 해당 Path of Valheiman 스킬 노드를 해금해야 합니다. RepairRequiresMaterials의 수리에도 적용됩니다. 끄면 노드 해금 전에도 이 작업에 상자를 사용할 수 있습니다.
 FillAllKey_name: 한 번에 채우기·수거 키
 FillAllKey_description: 이 키를 누른 채 사용 키를 한 번 누르면 시설을 채웁니다. 요리 작업대의 식재료 투입구에서는 완성된 음식을 모두 꺼냅니다.
 ShowInputOrderHint_name: 재료 투입 순서 안내

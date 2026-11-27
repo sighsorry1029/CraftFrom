@@ -5,7 +5,7 @@
     <AssemblyName>CraftFrom</AssemblyName>
     <Authors>sighsorry</Authors>
     <Company>sighsorry</Company>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
     <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
     <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
     <CorePath>$(GamePath)\BepInEx\core</CorePath>
@@ -15,6 +15,7 @@
     <PowerShellExe Condition="'$(PowerShellExe)' == ''">pwsh</PowerShellExe>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="LICENSE" LogicalName="CraftFrom.LICENSE" />
     <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
          Vendored DLL SHA-256 b4dd786997f4e90d770f09ef3e9d64154754fe7e8edfb4841795751895b35846. -->
     <EmbeddedResource Include="Libs\ServerSync.LICENSE.txt" LogicalName="CraftFrom.ServerSync.LICENSE.txt" />
@@ -27,9 +28,24 @@
     <Compile Remove="Tests/**/*.cs" />
     <Reference Include="$(CorePath)\BepInEx.dll;$(CorePath)\0Harmony.dll" Private="false" />
     <Reference Include="$(ManagedPath)\assembly_valheim.dll;$(ManagedPath)\assembly_utils.dll;$(ManagedPath)\assembly_guiutils.dll" Private="false" />
+    <Reference Include="$(ManagedPath)\Splatform.dll" Private="false" />
     <Reference Include="$(ManagedPath)\UnityEngine.dll;$(ManagedPath)\UnityEngine.CoreModule.dll;$(ManagedPath)\UnityEngine.UI.dll;$(ManagedPath)\UnityEngine.UIModule.dll;$(ManagedPath)\Unity.TextMeshPro.dll" Private="false" />
     <Reference Include="$(ManagedPath)\UnityEngine.TextRenderingModule.dll;$(ManagedPath)\UnityEngine.PhysicsModule.dll" Private="false" />
   </ItemGroup>
+  <!-- BepInPlugin requires a compile-time constant. Use the same Version as the SDK's assembly attributes. -->
+  <Target Name="GeneratePluginVersion" BeforeTargets="CoreCompile">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(Version)', '^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'))"
+           Text="CraftFrom Version must be a three-part release number (major.minor.patch)." />
+    <PropertyGroup>
+      <PluginVersionFile>$(IntermediateOutputPath)CraftFrom.Version.g.cs</PluginVersionFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(PluginVersionFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace CraftFrom { partial class Plugin { private const string PluginVersion = &quot;$(Version)&quot;%3B } }" />
+    <ItemGroup>
+      <Compile Include="$(PluginVersionFile)" />
+      <FileWrites Include="$(PluginVersionFile)" />
+    </ItemGroup>
+  </Target>
   <Target Name="DeployPlugin" AfterTargets="MergeCraftFrom" Condition="'$(DeployToGame)' == 'true' and '$(Configuration)' == 'Debug'">
     <MakeDir Directories="$(GamePluginPath)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GamePluginPath)" />

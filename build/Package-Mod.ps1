@@ -10,22 +10,30 @@ $project = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $project 'Thunderstore'
 $dll = (Get-Item -LiteralPath $AssemblyPath).FullName
 $identity = [Reflection.AssemblyName]::GetAssemblyName($dll)
-$manifest = Get-Content -LiteralPath (Join-Path $assets 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($identity.Name -cne 'CraftFrom' -or $identity.Name -cne $manifest.name -or
-    $identity.Version.ToString(3) -cne $manifest.version_number) {
-    throw 'The plugin assembly and store manifest must identify the same CraftFrom version.'
+$manifestPath = Join-Path $assets 'manifest.json'
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($identity.Name -cne 'CraftFrom' -or $identity.Name -cne $manifest.name) {
+    throw 'The plugin assembly and store manifest must both identify CraftFrom.'
+}
+if ($identity.Version.Revision -ne 0) { throw 'The store requires a three-part CraftFrom version.' }
+$version = $identity.Version.ToString(3)
+if ($manifest.version_number -cne $version) {
+    $manifest.version_number = $version
+    $tempManifest = "$manifestPath.$([guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [IO.File]::WriteAllText($tempManifest, (ConvertTo-Json -InputObject $manifest -Depth 32) + [Environment]::NewLine)
+        [IO.File]::Replace($tempManifest, $manifestPath, [NullString]::Value)
+    }
+    finally { if ([IO.File]::Exists($tempManifest)) { [IO.File]::Delete($tempManifest) } }
 }
 
 $files = [ordered]@{
     'CraftFrom.dll'         = $dll
-    'manifest.json'        = Join-Path $assets 'manifest.json'
-    'README.md'            = Join-Path $assets 'README.md'
+    'manifest.json'        = $manifestPath
+    'README.md'            = Join-Path $project 'README.md'
     'CHANGELOG.md'         = Join-Path $assets 'CHANGELOG.md'
     'icon.png'             = Join-Path $assets 'icon.png'
-    'LICENSE'              = Join-Path $project 'LICENSE'
     'CraftFrom.English.yml' = Join-Path $project 'translations/English.yml'
-    'ServerSync.LICENSE.txt' = Join-Path $project 'Libs/ServerSync.LICENSE.txt'
-    'YamlDotNet.LICENSE.txt' = Join-Path $project 'Libs/YamlDotNet.LICENSE.txt'
 }
 $png = [IO.File]::ReadAllBytes($files['icon.png'])
 # PNG signature, IHDR chunk length/type, width and height (both 256, big endian).

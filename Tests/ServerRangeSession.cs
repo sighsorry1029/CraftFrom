@@ -19,12 +19,13 @@ internal static class ServerRangeSession
     internal static IEnumerator Run(Action<string> log)
     {
         string signal = Path.Combine(Shared, "client-saw-zero");
+        string sawBypass = Path.Combine(Shared, "client-saw-pov-bypass");
         bool admin = File.Exists(Path.Combine(Shared, "admin-test"));
         bool cookingCredit = Environment.GetCommandLineArgs().Contains("-cfc-cooking-credit");
         float deadline = Time.realtimeSinceStartup + 180f;
         if (Path.GetFileName(Paths.GameRootPath) == "server")
         {
-            if (Plugin.SearchRange.Value != 0) { log("CFC_SYNC_FAIL server baseline"); yield break; }
+            if (Plugin.SearchRange.Value != 0 || !Plugin.PoVChestNodesRequired) { log("CFC_SYNC_FAIL server baseline"); yield break; }
             while (!File.Exists(signal) && Time.realtimeSinceStartup < deadline) yield return null;
             if (!File.Exists(signal) || !ZNet.instance || !ZNet.instance.IsServer())
             { log("CFC_SYNC_FAIL server did not see the client ready at zero"); yield break; }
@@ -35,7 +36,11 @@ internal static class ServerRangeSession
                 log("CFC_SYNC_ADMIN_EDIT server received 58");
             }
             Plugin.SearchRange.Value = 67;
+            Plugin.RequirePoVChestNodes.Value = false;
             log("CFC_SYNC_SERVER_CHANGED 67");
+            while (!File.Exists(sawBypass) && Time.realtimeSinceStartup < deadline) yield return null;
+            if (!File.Exists(sawBypass)) { log("CFC_SYNC_FAIL client missed PoV policy change"); yield break; }
+            Plugin.RequirePoVChestNodes.Value = true;
             if (cookingCredit)
                 yield return CookingCredit(ProductionWorkflow.ServerCookingCredit(Shared, log), log);
             yield break;
@@ -46,7 +51,7 @@ internal static class ServerRangeSession
             startup = UnityEngine.Object.FindFirstObjectByType<FejdStartup>();
             yield return null;
         }
-        if (!startup || Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3)
+        if (!startup || Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3 || Plugin.RequirePoVChestNodes.Value)
         { log("CFC_SYNC_FAIL client baseline"); yield break; }
         var profile = new PlayerProfile("cfc_sync_probe", FileHelpers.FileSource.Local);
         if (cookingCredit) profile.m_firstSpawn = false;
@@ -57,37 +62,44 @@ internal static class ServerRangeSession
         ZNet.SetServerHost("127.0.0.1", int.Parse(File.ReadAllText(Path.Combine(Shared, "port"))), OnlineBackendType.Steamworks);
         AccessTools.DeclaredMethod(typeof(FejdStartup), "LoadMainScene").Invoke(startup, null);
         bool waitedWithLocalRange = false;
-        while ((!Player.m_localPlayer || Plugin.SearchRange.Value != 0) && Time.realtimeSinceStartup < deadline)
+        while ((!Player.m_localPlayer || Plugin.SearchRange.Value != 0 || !Plugin.RequirePoVChestNodes.Value) && Time.realtimeSinceStartup < deadline)
         {
             if (ZNet.instance && !ZNet.instance.IsServer() && Plugin.SearchRange.Value == 83)
             {
-                if (ChestCatalog.Range != 0) { log("CFC_SYNC_FAIL external sources before sync"); yield break; }
+                if (ChestCatalog.Range != 0 || !Plugin.PoVChestNodesRequired)
+                { log("CFC_SYNC_FAIL external sources or PoV bypass before sync"); yield break; }
                 waitedWithLocalRange = true;
             }
             yield return null;
         }
-        if (!Player.m_localPlayer || Plugin.SearchRange.Value != 0 || Plugin.HoverRows.Value != 3)
+        if (!Player.m_localPlayer || Plugin.SearchRange.Value != 0 || Plugin.HoverRows.Value != 3 || !Plugin.RequirePoVChestNodes.Value)
         { log("CFC_SYNC_FAIL initial server setting, status=" + ZNet.GetConnectionStatus()); yield break; }
         log("CFC_SYNC_INITIAL range=0 rows=3 preSyncObserved=" + waitedWithLocalRange);
         var lockTag = Plugin.SearchRange.Description.Tags.First(t => t.GetType().Namespace == "ServerSync" &&
             t.GetType().Name == "ConfigurationManagerAttributes");
         if (!Equals(AccessTools.Field(lockTag.GetType(), "ReadOnly").GetValue(lockTag), !admin))
         { log("CFC_SYNC_FAIL client range editor lock does not match server permission"); yield break; }
-        if (!File.ReadAllLines(Plugin.SearchRange.ConfigFile.ConfigFilePath).Contains("SearchRange = 83"))
+        var settings = File.ReadAllLines(Plugin.SearchRange.ConfigFile.ConfigFilePath);
+        if (!settings.Contains("SearchRange = 83") || !settings.Contains("RequirePoVChestNodes = false"))
         { log("CFC_SYNC_FAIL server sync overwrote personal config file"); yield break; }
         File.WriteAllText(signal, "0");
         if (admin) Plugin.SearchRange.Value = 58;
-        while (ChestCatalog.Range != 67 && Time.realtimeSinceStartup < deadline) yield return null;
-        if (ChestCatalog.Range != 67 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL live update"); yield break; }
+        while ((ChestCatalog.Range != 67 || Plugin.PoVChestNodesRequired) && Time.realtimeSinceStartup < deadline) yield return null;
+        if (ChestCatalog.Range != 67 || Plugin.HoverRows.Value != 3 || Plugin.PoVChestNodesRequired)
+        { log("CFC_SYNC_FAIL live update"); yield break; }
+        File.WriteAllText(sawBypass, "1");
+        while (!Plugin.PoVChestNodesRequired && Time.realtimeSinceStartup < deadline) yield return null;
+        if (!Plugin.PoVChestNodesRequired) { log("CFC_SYNC_FAIL server did not restore PoV node requirement"); yield break; }
         if (cookingCredit)
         {
             yield return CookingCredit(ProductionWorkflow.ClientCookingCredit(Shared, log), log);
             if (!File.Exists(Path.Combine(Shared, "cooking-credited"))) yield break;
         }
         Game.instance.Logout(save: false);
-        while (Plugin.SearchRange.Value != 83 && Time.realtimeSinceStartup < deadline) yield return null;
-        if (Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3) { log("CFC_SYNC_FAIL disconnect restore"); yield break; }
-        log("CFC_SYNC_SESSION_PASS server 0 -> 67, local 83 restored, client rows 3, admin=" + admin);
+        while ((Plugin.SearchRange.Value != 83 || Plugin.RequirePoVChestNodes.Value) && Time.realtimeSinceStartup < deadline) yield return null;
+        if (Plugin.SearchRange.Value != 83 || Plugin.HoverRows.Value != 3 || Plugin.RequirePoVChestNodes.Value)
+        { log("CFC_SYNC_FAIL disconnect restore"); yield break; }
+        log("CFC_SYNC_SESSION_PASS server range 0 -> 67, PoV nodes on -> off -> on, local 83/off restored, client rows 3, admin=" + admin);
         // The launcher reads the result from disk. Quit can precede BepInEx's periodic flush.
         foreach (var disk in BepInEx.Logging.Logger.Listeners.OfType<DiskLogListener>()) disk.LogWriter.Flush();
         Application.Quit();

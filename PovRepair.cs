@@ -69,7 +69,7 @@ internal static class PovRepair
         int left = cost;
         var station = p.GetCurrentCraftingStation();
         var origin = at ? at.transform.position : station ? station.transform.position : p.transform.position;
-        var materials = MaterialSources.Read(p, sources, origin, allowWorld: world())
+        var materials = MaterialSources.Read(p, sources, origin, allowWorld: !Plugin.PoVChestNodesRequired || world())
             .Concat(PovRunes.Nearby(p, at).Select(s => (s.Inventory, (Container)null)));
         foreach (var (inventory, chest) in materials)
             foreach (var item in inventory.GetAllItemsInGridOrder())
@@ -240,6 +240,9 @@ internal static class PovRepair
 
 public static partial class API
 {
+    /// <summary>Whether integrations must check the applicable PoV chest node. Defaults to true while waiting for the server.</summary>
+    public static bool RequirePoVChestNodes => Plugin.PoVChestNodesRequired;
+
     /// <summary>Handles an explicitly selected worn PoV unique. Invoke after the vanilla button dispatch.
     /// When handled, completion runs exactly once after the native repair or its rejection.</summary>
     public static bool TryRequestPovUniqueRepair(Player player, ItemDrop.ItemData item, Func<bool> validate, Action<bool> completed) =>
