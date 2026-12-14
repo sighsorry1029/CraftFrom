@@ -19,13 +19,10 @@ internal static class ModText
     private static readonly StringComparison PathComparison = Path.DirectorySeparatorChar == '\\'
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    private static string DirectoryPath => Path.Combine(Paths.ConfigPath, Plugin.Id, "translations");
-    private static Stream OpenBuiltIn(string language) =>
-        typeof(ModText).Assembly.GetManifestResourceStream("CraftFrom.translations." + language + ".yml");
-
     private static Dictionary<string, string> ReadBuiltIn(string language)
     {
-        using var reader = new StreamReader(OpenBuiltIn(language));
+        using var reader = new StreamReader(typeof(ModText).Assembly.GetManifestResourceStream(
+            "CraftFrom.translations." + language + ".yml"));
         return Yaml.Deserialize<Dictionary<string, string>>(reader);
     }
 
@@ -34,19 +31,6 @@ internal static class ModText
         if (string.IsNullOrEmpty(pluginPath)) pluginPath = typeof(ModText).Assembly.Location;
         pluginDirectory = string.IsNullOrEmpty(pluginPath) ? null : Path.GetDirectoryName(Path.GetFullPath(pluginPath));
         Localization.OnLanguageChange += Reload;
-        // Give translators the complete key list even when only the DLL is installed.
-        try
-        {
-            Directory.CreateDirectory(DirectoryPath);
-            string sample = Path.Combine(DirectoryPath, "English.example.yml");
-            if (!File.Exists(sample))
-            {
-                using var source = OpenBuiltIn("English");
-                using var target = new FileStream(sample, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                source.CopyTo(target);
-            }
-        }
-        catch (Exception error) { Plugin.Log.LogWarning("Could not create translation example: " + error.Message); }
     }
 
     internal static void Stop()
@@ -105,7 +89,7 @@ internal static class ModText
         string prefix = Plugin.ModName + ".";
         string config = Path.GetFullPath(Paths.ConfigPath);
         string underConfig = config + Path.DirectorySeparatorChar;
-        string personal = Path.GetFullPath(DirectoryPath);
+        string legacyDirectory = Path.Combine(config, Plugin.Id, "translations");
         var files = new List<(string Path, bool English, int Priority)>();
         var directories = new Stack<DirectoryInfo>();
         directories.Push(new DirectoryInfo(Paths.BepInExRootPath));
@@ -114,7 +98,7 @@ internal static class ModText
             var dir = directories.Pop();
             try
             {
-                bool legacy = dir.FullName.Equals(personal, PathComparison);
+                bool legacy = dir.FullName.Equals(legacyDirectory, PathComparison);
                 bool packageParent = dir.FullName.Equals(Paths.PluginPath, PathComparison) || dir.FullName.Equals(config, PathComparison);
                 int priority = dir.FullName.Equals(config, PathComparison) || dir.FullName.StartsWith(underConfig, PathComparison) ? 2 :
                     dir.FullName.Equals(pluginDirectory, PathComparison) ? 0 : 1;

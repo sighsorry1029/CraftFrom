@@ -1,4 +1,5 @@
-# Copy to <Valheim language name>.yml and translate the values. Keep the {placeholders}.
+# Copy this file to BepInEx/config/CraftFrom.<Valheim language name>.yml (e.g. CraftFrom.Turkish.yml).
+# Translate the values and keep the {placeholders}.
 input_order: Uses inventory slots from the top left
 fill_all: Fill all at once
 collect_all: "Collect all ({count})"

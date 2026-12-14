@@ -34,7 +34,8 @@ internal static partial class StationHoverChecks
         var localization = Localization.instance;
         string previous = localization.GetSelectedLanguage();
         var prefs = new Harmony("CraftFrom.Tests.IsolatedLanguage");
-        string dir = Path.Combine(Paths.ConfigPath, Plugin.Id, "translations");
+        string modDirectory = Path.Combine(Paths.ConfigPath, Plugin.Id);
+        string dir = Path.Combine(modDirectory, "translations");
         string english = Path.Combine(dir, "English.yml");
         string korean = Path.Combine(dir, "Korean.yml");
         string turkish = Path.Combine(Paths.ConfigPath, "CraftFrom.Turkish.yml");
@@ -44,7 +45,6 @@ internal static partial class StationHoverChecks
         string later = Path.Combine(Paths.PluginPath, "Z-Translations", "CraftFrom.Turkish.yml");
         var paths = new[] { english, korean, turkish, root, bundled, pack, later };
         Check(IsClientSandbox && !paths.Any(File.Exists), "Expected a fresh translation sandbox");
-        Check(File.ReadAllText(Path.Combine(dir, "English.example.yml")).Contains("collector_progress:"), "Missing translation example");
 
         var station = f.Cooking();
         station.m_requireFire = false;
@@ -86,6 +86,9 @@ internal static partial class StationHoverChecks
             prefs.Patch(AccessTools.DeclaredMethod(typeof(PlatformPrefs), nameof(PlatformPrefs.SetString)),
                 prefix: new HarmonyMethod(typeof(StationHoverChecks), nameof(WriteLanguage)));
             Inspect("English", "Uses inventory slots from the top left", "Fill all at once", "Paused", "SearchRange", "[Synced with Server]");
+            Check(!Directory.Exists(modDirectory), "CraftFrom created a translation folder on a fresh install");
+            // Simulate an existing installation with unprefixed translation files.
+            Directory.CreateDirectory(dir);
             File.WriteAllText(english, "fill_all: English fallback\n");
             Directory.CreateDirectory(Path.GetDirectoryName(pack));
             Directory.CreateDirectory(Path.GetDirectoryName(later));

@@ -5,7 +5,7 @@
     <AssemblyName>CraftFrom</AssemblyName>
     <Authors>sighsorry</Authors>
     <Company>sighsorry</Company>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
     <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
     <CorePath>$(GamePath)\BepInEx\core</CorePath>
