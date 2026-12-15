@@ -144,7 +144,24 @@ internal static class ProductionPlanner
             if (limit > 0) order.AddRange(Plan(player, inputs, chests, limit, filter: i => !Matches(i, first), origin: origin));
             return order;
         }
-        if (!(station is Turret turret)) return Plan(player, Inputs(station, fuel), chests, limit, selected, origin: station.transform.position);
+        if (!(station is Turret turret))
+        {
+            var inputs = Inputs(station, fuel);
+            // Inputs returns a fresh array. Only world storage iterates it by
+            // type. Backpack and carried inventories still walk their own grids.
+            if (selected == null && inputs.Length > 1 && player == Player.m_localPlayer &&
+                StationPreference.For(station, fuel) is string preferred)
+            {
+                int index = Array.FindIndex(inputs, input => input.gameObject.name == preferred);
+                if (index > 0)
+                {
+                    var first = inputs[index];
+                    Array.Copy(inputs, 0, inputs, 1, index);
+                    inputs[0] = first;
+                }
+            }
+            return Plan(player, inputs, chests, limit, selected, origin: station.transform.position);
+        }
         if (!Supports(station, fuel) || limit <= 0) return new List<ProductionDebit>();
         ItemDrop chosen;
         if (selected != null)
@@ -162,8 +179,8 @@ internal static class ProductionPlanner
             station.transform.position);
     }
 
-    // One ordering shared by preview and payment: backpack grid first. Chest-only
-    // inputs retain conversion order, then station-distance source order and grid order.
+    // Preview and payment use the same backpack grid order, then chest input
+    // priority, station-distance source order and grid order.
     internal static List<ProductionDebit> Plan(Player player, ItemDrop[] inputs, IReadOnlyList<Container> chests,
         int limit, ItemDrop.ItemData selected = null, Func<ItemDrop.ItemData, bool> filter = null, Vector3? origin = null)
     {

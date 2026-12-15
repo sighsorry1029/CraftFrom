@@ -29,7 +29,7 @@ internal static partial class StationHoverChecks
         return false;
     }
 
-    private static void StationTranslations(Fixture f)
+    private static void StationTranslations(Fixture f, bool screenshots)
     {
         var localization = Localization.instance;
         string previous = localization.GetSelectedLanguage();
@@ -59,6 +59,8 @@ internal static partial class StationHoverChecks
             RunCrosshair(f, station, false);
             string hud = Hud.instance.m_hoverName.text;
             Check(hud.Contains(order + "</color></size>") && hud.Contains(fill), language + " hover: " + hud);
+            if (language == "English" || language == "Korean")
+                Snapshot(screenshots, "input-order-" + language);
             if (!WithFineDining)
             {
                 Check(Labels(SlotCards().Single()).Any(s => s.Contains(paused)), language + " stale cooking-slot text");
@@ -85,7 +87,8 @@ internal static partial class StationHoverChecks
                 prefix: new HarmonyMethod(typeof(StationHoverChecks), nameof(ReadLanguage)));
             prefs.Patch(AccessTools.DeclaredMethod(typeof(PlatformPrefs), nameof(PlatformPrefs.SetString)),
                 prefix: new HarmonyMethod(typeof(StationHoverChecks), nameof(WriteLanguage)));
-            Inspect("English", "Uses inventory slots from the top left", "Fill all at once", "Paused", "SearchRange", "[Synced with Server]");
+            const string chestOrder = "Chests prioritize the last item added via the hotbar (1–8)";
+            Inspect("English", "Inventory items are used from the top left\n" + chestOrder, "Fill all at once", "Paused", "SearchRange", "[Synced with Server]");
             Check(!Directory.Exists(modDirectory), "CraftFrom created a translation folder on a fresh install");
             // Simulate an existing installation with unprefixed translation files.
             Directory.CreateDirectory(dir);
@@ -97,14 +100,14 @@ internal static partial class StationHoverChecks
             File.WriteAllText(later, "paused: Duraklatıldı\n");
             File.WriteAllText(pack, "input_order: Sol üstten başlar\npaused: earlier pack\nSearchRange_name: Paket\n");
             File.WriteAllText(turkish, "SearchRange_name: Arama yarıçapı\n");
-            Inspect("Turkish", "Sol üstten başlar", "English fallback", "Duraklatıldı", "Arama yarıçapı", "[Synced with Server]");
+            Inspect("Turkish", "Sol üstten başlar\n" + chestOrder, "English fallback", "Duraklatıldı", "Arama yarıçapı", "[Synced with Server]");
             Check(ModText.Get("burnt") == "Yandı", "Missing untranslated key from the DLL-adjacent file");
             Check(StationFillHint.FormatLine(Plugin.FillAllKey.Value, "E", 3).EndsWith("3 tane al"), "Translation in BepInEx root");
             File.WriteAllText(korean, "collect_all: '완료된 음식 {count}개 수거'\n");
-            Inspect("Korean", "인벤토리 왼쪽 위 칸부터 투입", "한 번에 채우기", "일시 정지", "상자 탐색 반경", "[서버와 동기화]");
+            Inspect("Korean", "인벤토리는 왼쪽 위 칸부터 투입\n상자는 핫바(1~8)로 마지막에 투입한 재료 우선", "한 번에 채우기", "일시 정지", "상자 탐색 반경", "[서버와 동기화]");
             Check(StationFillHint.FormatLine(Plugin.FillAllKey.Value, "E", 3).EndsWith("완료된 음식 3개 수거"), "Korean user override");
             File.WriteAllText(turkish, "input_order: broken partial override\nfill_all: duplicate\nfill_all: key\n");
-            Inspect("Turkish", "Sol üstten başlar", "English fallback", "Duraklatıldı", "Paket", "[Synced with Server]");
+            Inspect("Turkish", "Sol üstten başlar\n" + chestOrder, "English fallback", "Duraklatıldı", "Paket", "[Synced with Server]");
         }
         finally
         {

@@ -22,7 +22,7 @@ internal sealed class StationHoverUi : MonoBehaviour
     private const float GroupGap = 12f;
     private static readonly Color32 NextItemColor = new(255, 215, 90, 255);
     private static readonly string OrderHintStyle = "<size=70%><color=#" + ColorUtility.ToHtmlStringRGB(NextItemColor) + ">";
-    private static string orderHintLine;
+    private static string orderHintLine, orderHintWithChest;
     private static int orderHintRevision = -1;
     private static StationHoverUi instance;
     private static float nextCreationAttempt;
@@ -115,7 +115,7 @@ internal sealed class StationHoverUi : MonoBehaviour
                 return;
             }
             if (orderHint && ProductionPlanner.Supports(station, fuel) && ProductionExecution.Available(station))
-                AppendInputOrder(currentHud.m_hoverName);
+                AppendInputOrder(currentHud.m_hoverName, station, fuel);
             if (!standalone || !StationHoverRouting.AllowStandalone(station, fuel))
             {
                 Hide();
@@ -129,16 +129,28 @@ internal sealed class StationHoverUi : MonoBehaviour
         catch (Exception error) { Failed(error); }
     }
 
-    private static void AppendInputOrder(TMP_Text hover)
+    private static void AppendInputOrder(TMP_Text hover, Component station, bool fuel)
     {
         if (!hover || string.IsNullOrEmpty(hover.text)) return;
         int revision = ModText.Revision;
         if (orderHintRevision != revision)
         {
-            orderHintLine = OrderHintStyle + ModText.Get("input_order") + "</color></size>";
+            string inventory = OrderHintStyle + ModText.Get("input_order");
+            orderHintLine = inventory + "</color></size>";
+            orderHintWithChest = inventory + "\n" + ModText.Get("chest_input_order") + "</color></size>";
             orderHintRevision = revision;
         }
-        string line = orderHintLine;
+        // Check the input's supported types, not current stock. The hint also
+        // explains how to set the preference before a chest has been filled.
+        bool chestOrder = ChestCatalog.Range > 0f && (station switch
+        {
+            Smelter smelter => !fuel && smelter.m_conversion?.Count > 1,
+            CookingStation cooking => !fuel && cooking.m_conversion?.Count > 1,
+            Fermenter fermenter => !fuel && fermenter.m_conversion?.Count > 1,
+            ShieldGenerator shield => fuel && shield.m_fuelItems?.Count > 1,
+            _ => false
+        });
+        string line = chestOrder ? orderHintWithChest : orderHintLine;
         string text = hover.text;
         if (!text.EndsWith(line, StringComparison.Ordinal))
             hover.text = text.EndsWith("\n", StringComparison.Ordinal) ? text + line : text + "\n" + line;

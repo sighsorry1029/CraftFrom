@@ -14,8 +14,12 @@ Craft, upgrade and build using materials from your inventory and nearby player-b
 
 Point at a station to preview its inputs. Cooking racks, smelters and fermenters also show timers.
 
-- **E** adds one item. Once your inventory has no suitable items left, the station tries chest ingredients in its usual order, starting with the nearest eligible chest for each ingredient.
+- **E** adds one item. The station checks your inventory first, then nearby chests. For each ingredient, it starts with the nearest eligible chest.
 - **Left Shift + E** fills the station. At the food input on a cooking rack or oven, it collects all cooked and burnt food first. If nothing is ready, it fills the empty slots.
+
+To give a chest ingredient priority, point at a station and add one item from your hotbar. For example, add tin ore to a smelter once. All your smelters will look for tin first when drawing from chests. If you run out, they use other ores in the usual order and return to tin when you restock.
+
+CraftFrom remembers your last successful hotbar input for each station type until you leave the world. This also works for cooking racks, ovens, fermenters and shield generators with multiple fuels. Other players have their own preferences.
 
 Change the shortcut and hover display in `BepInEx/config/sighsorry.CraftFrom.cfg`.
 

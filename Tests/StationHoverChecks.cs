@@ -91,6 +91,7 @@ internal static partial class StationHoverChecks
         {
             (nameof(InventoryOnlyRadius), InventoryOnlyRadius),
             (nameof(CountsAndCapacity), CountsAndCapacity),
+            (nameof(HotbarChestOrder), f => HotbarChestOrder(f, screenshots)),
             (nameof(BlockedStatesHaveNoNext), BlockedStatesHaveNoNext),
             (nameof(ReadOnlyAndUnverifiedReplica), ReadOnlyAndUnverifiedReplica),
             (nameof(CraftingPanelProofAndPayment), CraftingPanelProofAndPayment),
@@ -107,7 +108,7 @@ internal static partial class StationHoverChecks
         };
         int passed = 0;
         if (IsClientSandbox)
-            cases = cases.Append((nameof(StationTranslations), (Action<Fixture>)StationTranslations)).ToArray();
+            cases = cases.Append((nameof(StationTranslations), (Action<Fixture>)(f => StationTranslations(f, screenshots)))).ToArray();
         if (Chainloader.PluginInfos.ContainsKey("XutzBR.ValheimCuisine"))
             cases = cases.Prepend((nameof(FreydisTimer), (Action<Fixture>)FreydisTimer)).ToArray();
         foreach (var test in cases)
@@ -228,6 +229,37 @@ internal static partial class StationHoverChecks
         var fuel = API.GetStationHoverPreview(station, true, true);
         Check(fuel.Status == "ready" && fuel.Items.Single() == station.m_fuelItem && fuel.Planned.Single() == 1,
             "Fractional fuel capacity was rounded up by hover");
+    }
+
+    private static void HotbarChestOrder(Fixture f, bool screenshots)
+    {
+        var station = f.Smelter();
+        var inputs = ProductionPlanner.Inputs(station, false).Distinct().Take(2).ToArray();
+        var a = inputs[0];
+        var b = inputs[1];
+        f.Add(f.Near.GetInventory(), a, 3, 0, 0);
+        f.Add(f.Near.GetInventory(), b, 2, 1, 0);
+        StationPreference.Reset();
+        try
+        {
+            f.Hover(station, false);
+            Check(API.GetStationInputs(station).First() == a, "Initial chest order changed");
+            f.Add(f.Bag, b, 1, 0, 0);
+            f.Player.UseHotbarItem(1);
+            Check(State(station).GetString("item0") == b.name && f.Bag.GetItemAt(0, 0) == null,
+                "Hotbar use did not insert the carried item");
+            RunCrosshair(f, station, false);
+            CheckCardOwners(1);
+            Check(Labels(InputCards().First()).Contains(Localization.instance.Localize(b.m_itemData.m_shared.m_name)) &&
+                API.GetStationInputs(station).SequenceEqual(new[] { b, a }),
+                "HUD or API missed the hotbar preference for chest stock");
+            Snapshot(screenshots, "hotbar-chest-order");
+            station.m_addOreSwitch.Interact(f.Player, false, false);
+            Check(State(station).GetString("item1") == b.name &&
+                f.Near.GetInventory().CountItems(b.m_itemData.m_shared.m_name) == 1,
+                "Use did not spend the chest item shown on the HUD");
+        }
+        finally { StationPreference.Reset(); }
     }
 
     private static void BlockedStatesHaveNoNext(Fixture f)
@@ -736,7 +768,9 @@ internal static partial class StationHoverChecks
         var station = f.Cooking();
         station.m_requireFire = false;
         var foods = ProductionPlanner.Inputs(station, false).Distinct().Take(2).ToArray();
-        string hint = ModText.Get("input_order");
+        string inventory = ModText.Get("input_order");
+        string chest = ModText.Get("chest_input_order");
+        string hint = inventory + "\n" + chest;
         Plugin.FillAllKey.Value = new KeyboardShortcut(KeyCode.LeftShift);
         bool fineDining = Chainloader.PluginInfos.TryGetValue("sighsorry.FineDining", out var provider);
         if (fineDining) Plugin.ShowStationIconsAndTimers.Value = false;
@@ -747,7 +781,8 @@ internal static partial class StationHoverChecks
             RunCrosshair(f, station, false);
             string text = Hud.instance.m_hoverName.text;
             int offset = text.IndexOf(hint, StringComparison.Ordinal);
-            Check((offset >= 0) == expected && offset == text.LastIndexOf(hint, StringComparison.Ordinal),
+            Check((offset >= 0) == expected && text.Contains(inventory) == expected && text.Contains(chest) == expected &&
+                offset == text.LastIndexOf(hint, StringComparison.Ordinal),
                 $"Expected hint={expected} exactly once when shown. Hover: {text}");
             if (expected)
             {
@@ -755,12 +790,26 @@ internal static partial class StationHoverChecks
                 label.ForceMeshUpdate();
                 var letters = label.textInfo.characterInfo.Take(label.textInfo.characterCount)
                     .Where(c => c.index >= offset && c.index < offset + hint.Length && c.isVisible).ToArray();
-                Check(letters.Length == hint.Count(c => c != ' ') && letters.All(c => c.color.r == 255 && c.color.g == 215 && c.color.b == 90),
-                    "The rendered inventory order hint did not use the next item's gold");
+                Check(letters.Length == hint.Count(c => !char.IsWhiteSpace(c)) &&
+                    letters.All(c => c.color.r == 255 && c.color.g == 215 && c.color.b == 90),
+                    "The inventory and chest hints were clipped or lost the next item's gold");
             }
         }
 
         AssertHint(true); // Even an empty facility and empty inventories explain input order.
+        Plugin.SearchRange.Value = 0f;
+        RunCrosshair(f, station, false);
+        Check(Hud.instance.m_hoverName.text.Contains(inventory) && !Hud.instance.m_hoverName.text.Contains(chest),
+            "Inventory-only mode advertised a chest preference");
+        Plugin.SearchRange.Value = 20f;
+        var smelter = f.Smelter();
+        f.Hover(smelter, true);
+        RunCrosshair(f, smelter, true);
+        Check(Hud.instance.m_hoverName.text.Contains(inventory) && !Hud.instance.m_hoverName.text.Contains(chest),
+            "Single-fuel input advertised a chest preference");
+        f.Hover(smelter, false);
+        RunCrosshair(f, smelter, false);
+        Check(Hud.instance.m_hoverName.text.Contains(hint), "Switching from fuel to ore did not restore both lines");
         f.Add(f.Near.GetInventory(), foods[0], 3, 0, 0);
         f.Add(f.Near.GetInventory(), foods[1], 3, 1, 0);
         AssertHint(true);

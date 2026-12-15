@@ -1,6 +1,7 @@
 # Copy this file to BepInEx/config/CraftFrom.<Valheim language name>.yml (e.g. CraftFrom.Turkish.yml).
 # Translate the values and keep the {placeholders}.
-input_order: Uses inventory slots from the top left
+input_order: Inventory items are used from the top left
+chest_input_order: Chests prioritize the last item added via the hotbar (1–8)
 fill_all: Fill all at once
 collect_all: "Collect all ({count})"
 seconds: "{seconds}s"
@@ -24,7 +25,7 @@ RequirePoVChestNodes_description: Require the matching Path of Valheiman skill n
 FillAllKey_name: FillAllKey
 FillAllKey_description: Hold this modifier and press Use once to fill a facility or collect all finished items from a cooking station's food input.
 ShowInputOrderHint_name: ShowInputOrderHint
-ShowInputOrderHint_description: Show the inventory slot order when pointing at a facility input, even with an empty inventory or hidden input icons.
+ShowInputOrderHint_description: Show how items are chosen from your inventory and nearby chests when pointing at a facility input, even with an empty inventory or hidden input icons.
 ShowStationIconsAndTimers_name: ShowStationIconsAndTimers
 ShowStationIconsAndTimers_description: Show CraftFrom's input icons, cooking progress and timers when pointing at a production facility.
 Rows_name: Rows

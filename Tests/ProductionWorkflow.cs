@@ -53,6 +53,7 @@ internal static partial class ProductionWorkflow
             fixture.Case("BulkSmelterOrder", () => WithFillAll(() => BulkSmelterOrder(fixture)));
             fixture.Case("BulkSelectedStack", () => WithFillAll(() => BulkSelectedStack(fixture)));
             fixture.Case("BulkCookingOrder", () => WithFillAll(() => BulkCookingOrder(fixture)));
+            StationPreferenceCases(fixture);
             CollectionCases(fixture);
             fixture.Case("BulkFuelCaps", () => WithFillAll(() => BulkFuelCaps(fixture)));
             fixture.Case("FireplaceFractionalFuelAndCap", () => FireplaceFractionalFuelAndCap(fixture));
@@ -837,6 +838,7 @@ internal static partial class ProductionWorkflow
 
         internal void Case(string name, Action test)
         {
+            StationPreference.Reset();
             Bag.RemoveAll();
             foreach (var chest in chests) if (chest) chest.GetInventory().RemoveAll();
             test();
@@ -966,6 +968,7 @@ internal static partial class ProductionWorkflow
 
         public void Dispose()
         {
+            StationPreference.Reset();
             ProductionExecution.Cancel();
             ChestAuthority.Cancel();
             for (int i = spawned.Count - 1; i >= 0; --i)

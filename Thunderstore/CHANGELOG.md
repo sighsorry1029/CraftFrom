@@ -1,3 +1,9 @@
+# 1.0.2
+
+- Add an item from your hotbar (1–8) to set which ingredient a station draws from nearby chests first. CraftFrom remembers your last successful choice for each station type until you leave the world.
+- Your inventory and carried bags still come first. If chests run out of the preferred item, stations use other ingredients in their usual order and switch back when you restock.
+- Updated the English and Korean station hints to explain inventory order and hotbar priority.
+
 # 1.0.1
 
 - CraftFrom no longer creates a translation folder or `English.example.yml` on startup. Existing translations in that folder still work.

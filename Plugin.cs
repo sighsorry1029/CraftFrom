@@ -205,7 +205,7 @@ internal sealed partial class Plugin : BaseUnityPlugin
         StationHoverUi.Reset();
         StationHoverRouting.Reset();
         StationHoverTime.Reset();
-        StationHoverQueries.Reset();
+        StationPreference.Reset();
         MaterialOperations.Reset();
         EpicLootMaterials.Reset();
         CraftExecution.Cancel();

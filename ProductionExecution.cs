@@ -293,6 +293,11 @@ internal static class ProductionExecution
                     {
                         if (inserted > 0 && autoBatch && (!modifier || selected != null && debit.Item != selected) && !PovStations.BatchCook(station, fuel)) return;
                         if (!RunOne(station, player, debit, fuel, automatic)) return;
+                        // Only the first confirmed manual insertion teaches a preference.
+                        // A PoV batch can continue with unrelated automatic top-ups.
+                        if (inserted == 0 && !automatic && selected != null && ReferenceEquals(debit.Item, selected) &&
+                            ReferenceEquals(debit.Inventory, player.GetInventory()))
+                            StationPreference.Remember(station, fuel, debit.Input);
                         ++inserted;
                     }
                 }
