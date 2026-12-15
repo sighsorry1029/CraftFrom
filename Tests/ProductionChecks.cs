@@ -13,6 +13,7 @@ internal static class ProductionChecks
 {
     internal static void Run()
     {
+        StationPreferenceStorageChecks.Run();
         SourceOrderAndSelection();
         SameTypeStackGridOrder();
         ChoiceTracksSourcesAndSlots();

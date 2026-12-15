@@ -4,16 +4,19 @@ param(
     [string]$FineDiningDll,
     [string]$ValheimCuisineDll,
     [int]$Width = 1280,
-    [int]$Height = 720
+    [int]$Height = 720,
+    [switch]$PreferenceRestart,
+    [ValidateSet('Debug','Release')][string]$Configuration = 'Debug'
 )
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $variant = if ($FineDiningDll) { 'finedining' } else { 'standalone' }
 if ($ValheimCuisineDll) { $variant += '-cuisine' }
+if ($PreferenceRestart) { $variant += '-restart' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cfc-hover-client-' + $variant + '-' + [guid]::NewGuid().ToString('N'))
 $inputs = @(
-    (Join-Path $project 'bin/Debug/net48/CraftFrom.dll'),
-    (Join-Path $PSScriptRoot 'bin/Debug/net48/CraftFrom.Tests.dll')
+    (Join-Path $project "bin/$Configuration/net48/CraftFrom.dll"),
+    (Join-Path $PSScriptRoot "bin/$Configuration/net48/CraftFrom.Tests.dll")
 )
 if ($FineDiningDll) { $inputs += $FineDiningDll }
 if ($ValheimCuisineDll) { $inputs += $ValheimCuisineDll }
@@ -47,6 +50,34 @@ Set-Content -LiteralPath (Join-Path $root 'cfc-hover.enabled') -Value 'Disposabl
 $exe = Join-Path $root 'valheim.exe'
 $arguments = @('-batchmode', '-cfc-hover-client', '-savedir', ('"' + (Join-Path $root 'savedata') + '"'),
     '-logFile', ('"' + (Join-Path $root 'unity.log') + '"'), '-screen-fullscreen', '0', '-screen-width', $Width, '-screen-height', $Height)
+if ($PreferenceRestart) {
+    # Keep the same BepInEx root and change both character and world after a clean exit.
+    $records = foreach ($phase in @('TAUGHT', 'RESTORED')) {
+        $launch = $arguments + @('-cfc-preference-restart')
+        if ($phase -eq 'RESTORED') { $launch += '-cfc-restore' }
+        $process = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $launch -WindowStyle Hidden -PassThru
+        if (-not $process.WaitForExit(330000)) {
+            if (!$process.HasExited -and $process.Path -eq $exe) { Stop-Process -InputObject $process -Force }
+            throw "Restart test timed out during $phase in $root"
+        }
+        $log = Join-Path $root "$phase.log"
+        $unity = Join-Path $root "$phase-unity.log"
+        Move-Item -LiteralPath (Join-Path $root 'BepInEx/LogOutput.log') -Destination $log
+        Move-Item -LiteralPath (Join-Path $root 'unity.log') -Destination $unity
+        $lines = Get-Content -LiteralPath $log
+        $marker = @($lines | Select-String -Pattern "CFC_PREFERENCE_$phase player=(-?\d+) world=(-?\d+) ore=(\S+)")
+        if ($process.ExitCode -ne 0 -or $marker.Count -ne 1 -or $lines -match 'CFC_(HOVER|PREFERENCE_RESTART)_FAIL') {
+            throw "Restart test failed during $phase. See $log and $unity"
+        }
+        $fields = $marker[0].Matches[0].Groups
+        [pscustomobject]@{ Phase = $phase; ProcessId = $process.Id; Player = $fields[1].Value; World = $fields[2].Value
+            Ore = $fields[3].Value; Log = $log; UnityLog = $unity }
+    }
+    if ($records[0].Player -eq $records[1].Player -or $records[0].World -eq $records[1].World -or
+        $records[0].Ore -cne $records[1].Ore) { throw "Expected a new character and world with the same ore in $root" }
+    [pscustomobject]@{ Result = 'CFC_PREFERENCE_RESTART_PASS'; Root = $root; Runs = $records } | ConvertTo-Json -Depth 4
+    return
+}
 $process = Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList $arguments -WindowStyle Hidden -PassThru
 $record = [pscustomobject]@{ ProcessId = $process.Id; Executable = $exe; StartedUtc = $process.StartTime.ToUniversalTime().ToString('o');
     Root = $root; Log = (Join-Path $root 'BepInEx/LogOutput.log'); UnityLog = (Join-Path $root 'unity.log'); Screenshots = (Join-Path $root 'screenshots') }

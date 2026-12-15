@@ -80,6 +80,15 @@ internal static partial class ProductionWorkflow
         Check(state.GetString("item2") == a.name && ordinary.m_stack == 2 && StationPreference.For(station, false) == b.name,
             "A missing preferred ore blocked the fallback or the automatic fallback replaced the preference");
         var restocked = f.Add(f.Box, b, 2);
+        // Another world can omit a conversion added by a mod while the chest still has the item.
+        var conversions = station.m_conversion;
+        try
+        {
+            station.m_conversion = conversions.Where(c => c?.m_from != b).ToList();
+            f.ExpectInputs(station, a);
+            Check(StationPreference.For(station, false) == b.name, "A missing recipe erased the preference");
+        }
+        finally { station.m_conversion = conversions; }
         f.ExpectInputs(station, b, a);
         Call(AddOre, station, null, f.Player, null);
         Check(state.GetString("item3") == b.name && restocked.m_stack == 1 && ordinary.m_stack == 2,
@@ -178,7 +187,7 @@ internal static partial class ProductionWorkflow
         f.Add(f.Box, b, 1);
         f.ExpectInputs(first, b, a);
         StationPreference.Reset();
-        Check(StationPreference.For(first, false) == null, "The choice survived the session reset");
+        Check(StationPreference.For(first, false) == null, "The dedicated server retained a test player's choice");
         f.ExpectInputs(first, a, b);
     }
 }

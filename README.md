@@ -19,7 +19,9 @@ Point at a station to preview its inputs. Cooking racks, smelters and fermenters
 
 To give a chest ingredient priority, point at a station and add one item from your hotbar. For example, add tin ore to a smelter once. All your smelters will look for tin first when drawing from chests. If you run out, they use other ores in the usual order and return to tin when you restock.
 
-CraftFrom remembers your last successful hotbar input for each station type until you leave the world. This also works for cooking racks, ovens, fermenters and shield generators with multiple fuels. Other players have their own preferences.
+CraftFrom remembers your last successful hotbar input for each station type, including cooking racks, ovens, fermenters and shield generators with multiple fuels. All characters and worlds in the same BepInEx profile share these choices, even after restarting the game.
+
+CraftFrom saves these preferences locally in `BepInEx/config/sighsorry.CraftFrom.StationPreferences.yml`. Copy this file to another profile to carry your choices over.
 
 Change the shortcut and hover display in `BepInEx/config/sighsorry.CraftFrom.cfg`.
 

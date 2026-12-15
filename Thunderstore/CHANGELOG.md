@@ -1,3 +1,8 @@
+# 1.0.3
+
+- Each station type remembers which ingredient to draw from chests first, even after you log out or restart the game. To change it, add a different item from your hotbar (1–8).
+- All characters and worlds in the same BepInEx profile share these choices. CraftFrom saves them locally in `BepInEx/config/sighsorry.CraftFrom.StationPreferences.yml`.
+
 # 1.0.2
 
 - Add an item from your hotbar (1–8) to set which ingredient a station draws from nearby chests first. CraftFrom remembers your last successful choice for each station type until you leave the world.

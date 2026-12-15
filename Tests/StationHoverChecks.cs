@@ -40,6 +40,13 @@ internal static partial class StationHoverChecks
     internal static IEnumerator RunClient(Action<string> log)
     {
         if (!IsClientSandbox) { log("CFC_HOVER_FAIL isolated client marker is missing"); yield break; }
+        bool restart = Environment.GetCommandLineArgs().Contains("-cfc-preference-restart");
+        bool restore = Environment.GetCommandLineArgs().Contains("-cfc-restore");
+        void Fail(string reason)
+        {
+            log("CFC_HOVER_FAIL " + reason);
+            if (restart) Application.Quit();
+        }
         float deadline = Time.realtimeSinceStartup + 90f;
         FejdStartup startup = null;
         while (!startup && Time.realtimeSinceStartup < deadline)
@@ -53,27 +60,40 @@ internal static partial class StationHoverChecks
             string expected = Path.GetFullPath(Path.Combine(Paths.GameRootPath, "savedata"));
             Check(Path.GetFullPath(Utils.GetSaveDataPath(FileHelpers.FileSource.Local)).TrimEnd(Path.DirectorySeparatorChar) == expected,
                 "Client probe is not using its disposable save directory");
-            // Start this disposable profile on the ground. Skipping an active intro
-            // respawns the player while the starting equipment's unlock notices are pending.
-            var profile = new PlayerProfile("cfc_hover_probe", FileHelpers.FileSource.Local) { m_firstSpawn = false };
-            profile.SetName("CFC Hover Probe");
-            profile.Save();
-            Game.SetProfile("cfc_hover_probe", FileHelpers.FileSource.Local);
-            var world = World.GetCreateWorld("CfcHover-" + Guid.NewGuid().ToString("N"), FileHelpers.FileSource.Local);
+            World world;
+            if (restart) world = RestartWorld(restore);
+            else
+            {
+                // Start this disposable profile on the ground. Skipping an active intro
+                // respawns the player while the starting equipment's unlock notices are pending.
+                var profile = new PlayerProfile("cfc_hover_probe", FileHelpers.FileSource.Local) { m_firstSpawn = false };
+                profile.SetName("CFC Hover Probe");
+                profile.Save();
+                Game.SetProfile("cfc_hover_probe", FileHelpers.FileSource.Local);
+                world = World.GetCreateWorld("CfcHover-" + Guid.NewGuid().ToString("N"), FileHelpers.FileSource.Local);
+            }
             ZNet.SetServer(true, false, false, "CFC Hover Probe", "", world);
             AccessTools.DeclaredMethod(typeof(FejdStartup), "LoadMainScene").Invoke(startup, null);
         }
-        catch (Exception error) { log("CFC_HOVER_FAIL client bootstrap: " + error); yield break; }
+        catch (Exception error) { Fail("client bootstrap: " + error); yield break; }
         deadline = Time.realtimeSinceStartup + 180f;
         while ((!WorldReady() || !Player.m_localPlayer || !Hud.instance || !InventoryGui.instance) && Time.realtimeSinceStartup < deadline)
             yield return null;
         if (!WorldReady() || !Player.m_localPlayer || !Hud.instance || !InventoryGui.instance)
-        { log("CFC_HOVER_FAIL client world/HUD did not initialize"); yield break; }
+        { Fail("client world/HUD did not initialize"); yield break; }
         bool Loading() => !Player.m_localPlayer || Game.instance.WaitingForRespawn() || Player.m_localPlayer.InCutscene() ||
             (Hud.instance.m_loadingScreen.gameObject.activeInHierarchy && Hud.instance.m_loadingScreen.alpha > 0.01f);
         while (Loading() && Time.realtimeSinceStartup < deadline) yield return null;
-        if (Loading()) { log("CFC_HOVER_FAIL client spawn or loading screen did not finish"); yield break; }
+        if (Loading()) { Fail("client spawn or loading screen did not finish"); yield break; }
         yield return new WaitForSecondsRealtime(1f);
+        if (restart)
+        {
+            try { CheckPreferenceRestart(log, restore); }
+            catch (Exception error) { log("CFC_PREFERENCE_RESTART_FAIL " + error); }
+            foreach (var disk in BepInEx.Logging.Logger.Listeners.OfType<BepInEx.Logging.DiskLogListener>()) disk.LogWriter.Flush();
+            Application.Quit();
+            yield break;
+        }
         yield return Run(log, screenshots: true);
         try { ProductionOwnershipWorkflow.Exercise(log, rangeOnly: true); }
         catch (Exception error) { log("CFC_RANGE_FAIL " + error); }
