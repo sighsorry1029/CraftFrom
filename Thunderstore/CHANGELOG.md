@@ -1,3 +1,9 @@
+# 1.0.4
+
+- Fixed a "Building interrupted" warning that could prevent raising ground with materials from nearby chests when Path of Valheiman increased the hoe's working area.
+- CraftFrom now recognizes the terrain variant selected by Path of Valheiman. When Groundwork controls the brush, CraftFrom uses Groundwork's material cost and checks the original placement target.
+- Updated the bundled ServerSync library for Valheim 1.0.32. Update CraftFrom on the server and all clients.
+
 # 1.0.3
 
 - Each station type remembers which ingredient to draw from chests first, even after you log out or restart the game. To change it, add a different item from your hotbar (1–8).

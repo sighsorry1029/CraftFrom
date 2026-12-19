@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);GameTest/**</DefaultItemExcludes></PropertyGroup>
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>CraftFrom</AssemblyName>
     <Authors>sighsorry</Authors>
     <Company>sighsorry</Company>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <GamePath Condition="'$(GamePath)' == ''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Valheim</GamePath>
     <ManagedPath>$(GamePath)\valheim_Data\Managed</ManagedPath>
     <CorePath>$(GamePath)\BepInEx\core</CorePath>
@@ -16,8 +17,8 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="LICENSE" LogicalName="CraftFrom.LICENSE" />
-    <!-- ServerSync valheim-1.0.7-r1, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
-         Vendored DLL SHA-256 b4dd786997f4e90d770f09ef3e9d64154754fe7e8edfb4841795751895b35846. -->
+    <!-- ServerSync valheim-1.0.32-r2, upstream c57c2aa54e07cdcc7630d6068699ea781622323e.
+         Vendored DLL SHA-256 b4228ff5275b02fb5ef3e939fb798b10e4178f84c565cee6dc0373731a653f72. -->
     <EmbeddedResource Include="Libs\ServerSync.LICENSE.txt" LogicalName="CraftFrom.ServerSync.LICENSE.txt" />
     <EmbeddedResource Include="Libs\YamlDotNet.LICENSE.txt" LogicalName="CraftFrom.YamlDotNet.LICENSE.txt" />
     <EmbeddedResource Include="translations\*.yml" LogicalName="CraftFrom.translations.%(Filename)%(Extension)" />

@@ -16,7 +16,7 @@ namespace CraftFrom.Tests;
 // Original UpdatePlacement -> TryPlacePiece -> PlacePiece runs in the disposable
 // server. Only the fixture's ray-derived ghost and deferred ownership callback
 // are controlled. No input, placement, or inventory hook affects other players.
-internal static class BuildingWorkflow
+internal static partial class BuildingWorkflow
 {
     private const string ServerFolder = "cfc-native-1811a1283c5f4280bbf426b5f45694b2";
     private static readonly MethodInfo Update = AccessTools.DeclaredMethod(typeof(Player), "UpdatePlacement");
@@ -41,7 +41,27 @@ internal static class BuildingWorkflow
 
     internal static IEnumerator Run(Action<string> log)
     {
-        if (new DirectoryInfo(Paths.GameRootPath).Name != ServerFolder)
+        var args = Environment.GetCommandLineArgs();
+        var root = new DirectoryInfo(Paths.GameRootPath);
+        int save = Array.IndexOf(args, "-savedir");
+        bool isolated = root.Name == "Server" && root.Parent?.Name == "runtime" && root.Parent.Parent?.Name == "GameTest" &&
+            args.Contains("-cfc-building-only") && save >= 0 && save + 1 < args.Length &&
+            new DirectoryInfo(args[save + 1]).Parent?.Parent?.FullName == Path.Combine(root.Parent.Parent.FullName, "saves") &&
+            ZNet.instance && ZNet.instance.IsDedicated() && ZNet.instance.IsServer() && !Player.m_localPlayer;
+        if (isolated && args.Contains("-cfc-pov-terrain"))
+        {
+            var terrain = TestTerrain(log);
+            using (terrain as IDisposable)
+                while (true)
+                {
+                    try { if (!terrain.MoveNext()) break; }
+                    catch (Exception e) { log("CFC_TERRAIN_FAIL " + e); yield break; }
+                    yield return terrain.Current;
+                }
+            log("CFC_TERRAIN_PASS");
+            yield break;
+        }
+        if (!isolated && root.Name != ServerFolder)
         { log("CFC_BUILDING_SKIPPED requires the named isolated server"); yield break; }
         if (!Game.instance || !ZNet.instance || !ZNet.instance.IsServer() || !ZNetScene.instance || !ObjectDB.instance ||
             !Hud.instance || !GameCamera.instance || Game.instance.GetPlayerProfile() == null)
@@ -1197,7 +1217,7 @@ internal static class BuildingWorkflow
 
     private sealed class Fixture : IDisposable
     {
-        private static readonly Vector3 PlayerSpawn = new(745f, 155f, 741f);
+        private Vector3 PlayerSpawn = new(745f, 155f, 741f);
         private CraftingStation buildStation;
         private readonly Action<string> log;
         private readonly Harmony patches = new("CFC.Tests.BuildingFixture");
@@ -1234,19 +1254,31 @@ internal static class BuildingWorkflow
 
         // Let the station register its radius in Start before creating a local player.
         // A dedicated server has no client platform for the player's automatic input update.
-        internal void SpawnBuildStation()
+        internal void SpawnBuildStation(TerrainOp terrain = null)
         {
             ZNetScene.instance.enabled = false;
             ZNet.instance.SetReferencePosition(PlayerSpawn);
-            Piece = ZNetScene.instance.GetPrefab("woodwall").GetComponent<Piece>();
+            if (terrain)
+            {
+                var point = PlayerSpawn + Vector3.forward * 2f;
+                var map = Heightmap.FindHeightmap(point);
+                if (!map)
+                    map = Spawn(ZoneSystem.instance.m_zonePrefab, ZoneSystem.GetZonePos(ZoneSystem.GetZone(point)))
+                        .GetComponentInChildren<Heightmap>();
+                map.Poke();
+                Check(map.GetWorldHeight(point, out PlayerSpawn.y), "No terrain under the Hoe fixture");
+                if (!TerrainComp.FindTerrainCompiler(map.transform.position))
+                    spawned.Add(map.GetAndCreateTerrainCompiler().gameObject);
+            }
+            Piece = terrain ? terrain.GetComponent<Piece>() : ZNetScene.instance.GetPrefab("woodwall").GetComponent<Piece>();
             Check(Piece && Piece.m_resources.Count(r => r.m_resItem && r.m_amount > 0) == 1 && Required > 1,
-                "Original woodwall resource contract unavailable");
+                "Original construction resource contract unavailable");
             if (Piece.m_craftingStation)
                 buildStation = Spawn(ZNetScene.instance.GetPrefab(Piece.m_craftingStation.gameObject.name), PlayerSpawn + Vector3.back * 3f)
                     .GetComponent<CraftingStation>();
         }
 
-        internal void InitializePlayer()
+        internal void InitializePlayer(string toolName = "Hammer")
         {
             var point = PlayerSpawn;
             Check(!Piece.m_craftingStation || CraftingStation.HaveBuildStationInRange(Piece.m_craftingStation.m_name, point),
@@ -1290,15 +1322,15 @@ internal static class BuildingWorkflow
             table.m_categories = new List<Piece.PieceCategory> { Piece.m_category };
             table.m_categoryLabels = new List<string> { "CFC fixture" };
             table.m_skill = Skills.SkillType.Crafting;
-            var hammerPrefab = ObjectDB.instance.GetItemPrefab("Hammer");
+            var hammerPrefab = ObjectDB.instance.GetItemPrefab(toolName);
             Hammer = hammerPrefab.GetComponent<ItemDrop>().m_itemData.Clone();
             Hammer.m_dropPrefab = hammerPrefab;
             Hammer.m_shared = (ItemDrop.ItemData.SharedData)ShallowClone.Invoke(Hammer.m_shared, null);
             Hammer.m_shared.m_buildPieces = table;
             Hammer.m_durability = Hammer.GetMaxDurability();
-            Check(Bag.AddItem(Hammer), "Could not equip native Hammer");
+            Check(Bag.AddItem(Hammer), "Could not add " + toolName);
             Hammer = Bag.GetAllItems().Single();
-            Check(Player.EquipItem(Hammer) && Player.SetSelectedPiece(Piece), "Fixture did not select the native wall with a Hammer");
+            Check(Player.EquipItem(Hammer) && Player.SetSelectedPiece(Piece), "Could not select " + Piece.name + " with " + toolName);
             // Menu providers can already select the first cell while equipping;
             // native SetSelectedPiece then returns without rebuilding its ghost.
             AccessTools.DeclaredMethod(typeof(Player), "SetupPlacementGhost").Invoke(Player, null);
@@ -1320,7 +1352,7 @@ internal static class BuildingWorkflow
             Check(nativeSelection && nativeSelection.gameObject.name == Piece.gameObject.name &&
                 ResourceKeys(nativeSelection).SequenceEqual(ResourceKeys(Piece)) &&
                 nativeSelection.m_craftingStation?.m_name == Piece.m_craftingStation?.m_name,
-                "The actual menu selection no longer matches the native woodwall costs/station");
+                "The actual menu selection no longer matches the native costs/station");
             // Menu providers may expose their own equivalent prefab instance.
             // Follow the exact selected object that the native click will use.
             Piece = nativeSelection;

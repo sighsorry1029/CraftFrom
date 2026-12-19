@@ -33,6 +33,7 @@ internal static class BuildingExecution
     private sealed class Execution
     {
         internal Request Request;
+        internal Piece PlacementTarget;
         internal bool Created, Cheated, PlacementEntered, Paid, MutatingSources, RefreshGhost;
         internal ZDO PreparedZdo;
         internal ZDOID PreparedId;
@@ -257,7 +258,7 @@ internal static class BuildingExecution
         var plan = BuildingPlanner.Plan(request.Player, request.Piece, request.Sources, costs);
         if (plan == null || !plan.MatchesChoices(request.Choices)) { Missing(request.Player); return false; }
         var snapshots = MaterialSources.Snapshots(plan.Debits.Select(d => d.Inventory), request.Player);
-        var execution = new Execution { Request = request, Cheated = plan.Debits.Any(d => d.Item.m_cheated) };
+        var execution = new Execution { Request = request, PlacementTarget = request.Piece, Cheated = plan.Debits.Any(d => d.Item.m_cheated) };
         executing = execution;
         try
         {
@@ -488,12 +489,20 @@ internal static class BuildingExecution
         }
     }
 
-    [HarmonyPatch(typeof(Player), nameof(Player.PlacePiece)), HarmonyPrefix]
-    private static void GuardPlacement(Player __instance, Piece piece, Vector3 pos, Quaternion rot)
+    // Only the object being instantiated changes. Costs, selection, rights and
+    // vanilla payment suppression stay tied to the original (possibly repriced) piece.
+    internal static void AcceptSoilVariant(Player player, Piece original, Piece variant)
+    {
+        if (executing is { Paid: true, PlacementEntered: false } execution &&
+            execution.Request.Player == player && execution.Request.Piece == original && execution.PlacementTarget == original)
+            execution.PlacementTarget = variant;
+    }
+
+    private static void GuardPlacement(Player player, Piece piece, Vector3 pos, Quaternion rot)
     {
         var request = executing?.Request;
-        if (request == null || request.Player != __instance) return;
-        if (executing.PlacementEntered || request.Piece != piece || !Valid(request) || (pos - request.Position).sqrMagnitude >= 0.0001f ||
+        if (request == null || request.Player != player) return;
+        if (executing.PlacementEntered || !piece || executing.PlacementTarget != piece || !Valid(request) || (pos - request.Position).sqrMagnitude >= 0.0001f ||
             Quaternion.Angle(rot, request.Rotation) >= 0.1f)
             throw new InvalidOperationException("The pending construction target changed before creation.");
         executing.PlacementEntered = true;
@@ -510,6 +519,13 @@ internal static class BuildingExecution
     [HarmonyBefore("sighsorry.Groundwork")]
     private static IEnumerable<CodeInstruction> Receipt(IEnumerable<CodeInstruction> instructions)
     {
+        // Check the final arguments after ALL ref prefixes (including PoV), before
+        // vanilla enables terrain effects or reads the prefab for Instantiate.
+        yield return new CodeInstruction(OpCodes.Ldarg_0);
+        yield return new CodeInstruction(OpCodes.Ldarg_1);
+        yield return new CodeInstruction(OpCodes.Ldarg_2);
+        yield return new CodeInstruction(OpCodes.Ldarg_3);
+        yield return new CodeInstruction(OpCodes.Call, AccessTools.DeclaredMethod(typeof(BuildingExecution), nameof(GuardPlacement)));
         int found = 0;
         foreach (var instruction in instructions)
         {
@@ -525,7 +541,7 @@ internal static class BuildingExecution
 
     private static GameObject RecordCreation(GameObject created, Player player, Piece piece)
     {
-        if (created && executing is { } execution && execution.Request.Player == player && execution.Request.Piece == piece)
+        if (created && executing is { PlacementEntered: true } execution && execution.Request.Player == player && execution.PlacementTarget == piece)
         {
             // Commit before creator/effects/IPlaced callbacks can fail. A real
             // building must never coexist with refunded construction materials.

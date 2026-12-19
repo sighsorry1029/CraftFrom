@@ -26,6 +26,7 @@ internal static class PathOfValheiman
     private static Func<ItemDrop.ItemData, bool> locked;
     private static Func<Player, Piece, bool> packed;
     private static Func<Piece, bool> pieceRights;
+    private static Dictionary<(string, int), UnityEngine.GameObject> soilVariants;
     private static Func<Player, float> reduction;
     private static Func<Piece.Requirement[], float, Piece.Requirement[]> requirements;
     private static Func<Inventory, bool> spendSingle;
@@ -90,6 +91,7 @@ internal static class PathOfValheiman
             Gate(DoCraft, "Conveniences+InventoryGui_DoCrafting_OneIngredient", "Prefix", nameof(AllowTransfer));
             Gate(AccessTools.DeclaredMethod(typeof(Recipe), "GetAmount"), "Conveniences+Recipe_GetAmount_OneIngredient", "Prefix", nameof(RecipeAmount));
             Gate(AccessTools.DeclaredMethod(typeof(InventoryGui), "SetupRequirement"), "Conveniences+InventoryGui_SetupRequirement_Chests", "Postfix", nameof(RequirementRow));
+            ObserveSoilPlacement();
             foreach (var parent in Parents) Recompose(patches, parent);
             PovRunes.Install();
             patches.Patch(AccessTools.DeclaredMethod(typeof(InventoryGui), "UpdateRecipe"), transpiler: new HarmonyMethod(typeof(PathOfValheiman), nameof(DispatchCraft)));
@@ -133,6 +135,45 @@ internal static class PathOfValheiman
         RequireLive(original, hook);
         Parents.Add(original);
         patches.Patch(hook, prefix: new HarmonyMethod(typeof(PathOfValheiman), guard));
+    }
+
+    // Observe PoV's own choice, without repeating its tool tags, stat rules or rounding.
+    // Older PoV versions without this hook keep the ordinary exact-piece guard.
+    private static void ObserveSoilPlacement()
+    {
+        if (assembly.GetType("PassiveTree.PickaxeDigArea+PlaceSoil") == null) return;
+        try
+        {
+            var place = AccessTools.DeclaredMethod(typeof(Player), nameof(Player.PlacePiece));
+            var hook = Method("PickaxeDigArea+PlaceSoil", "Prefix", typeof(Player), typeof(Piece).MakeByRefType());
+            RequireLive(place, hook);
+            if (AccessTools.DeclaredField(Type("PickaxeDigArea"), "variants")?.GetValue(null)
+                is not Dictionary<(string, int), UnityEngine.GameObject> variants)
+                throw new MissingFieldException("PickaxeDigArea.variants");
+            patches.Patch(hook, prefix: new HarmonyMethod(typeof(PathOfValheiman), nameof(BeforeSoil)),
+                postfix: new HarmonyMethod(typeof(PathOfValheiman), nameof(AfterSoil)));
+            soilVariants = variants;
+            Parents.Add(place);
+        }
+        catch (Exception error)
+        {
+            Plugin.Log.LogWarning("PoV soil variants unavailable: " + error.GetBaseException().Message);
+        }
+    }
+
+    private static void BeforeSoil(Piece __1, out Piece __state) => __state = __1;
+    private static void AfterSoil(Player __0, Piece __1, Piece __state)
+    {
+        if (!Active || !__state || !__1 || __state == __1 || !__state.GetComponent<TerrainOp>() ||
+            !ObjectDB.instance || !ObjectDB.instance.TryGetTerrainOp(__1.name, out var registered) ||
+            !registered || registered.gameObject != __1.gameObject) return;
+        var original = Utils.GetPrefabName(__state.gameObject);
+        for (int pct = 10; pct <= 40; pct += 10)
+        {
+            if (!soilVariants.TryGetValue((original, pct), out var prefab) || prefab != __1.gameObject) continue;
+            BuildingExecution.AcceptSoilVariant(__0, __state, __1);
+            return;
+        }
     }
 
     private static bool BuildQuery(Player __0, Piece __1, Player.RequirementMode __2, ref bool __result)
@@ -233,6 +274,7 @@ internal static class PathOfValheiman
         PovStations.Uninstall();
         PovRunes.Uninstall();
         Parents.Clear();
+        soilVariants = null;
         assembly = null;
     }
 }

@@ -12,11 +12,17 @@ internal static class PovChecks
     {
         if (!ok) throw new InvalidOperationException(detail);
     }
-    internal static void AddStat(string name, float amount)
+    internal static object CurrentStats()
     {
         var progressType = PathOfValheiman.Type("Progress");
         var progress = AccessTools.PropertyGetter(progressType, "Current").Invoke(null, null);
-        var stats = AccessTools.Field(progressType, "Stats").GetValue(progress);
+        // PoV 7.5.7 exposes the active stat set through a property.
+        var getter = AccessTools.PropertyGetter(progressType, "Stats");
+        return getter != null ? getter.Invoke(progress, null) : AccessTools.Field(progressType, "Stats").GetValue(progress);
+    }
+    internal static void AddStat(string name, float amount)
+    {
+        var stats = CurrentStats();
         var stat = PathOfValheiman.Type("Stat");
         var add = AccessTools.DeclaredMethod(stats.GetType(), "Add", new[] { stat, typeof(float) });
         add.Invoke(stats, new[] { Enum.Parse(stat, name), (object)amount });

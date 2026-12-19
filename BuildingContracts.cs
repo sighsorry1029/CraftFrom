@@ -31,7 +31,6 @@ internal static class BuildingContracts
         new(Update, typeof(BuildingExecution), "LeavePlacement", Kind.Finalizer),
         new(Update, typeof(BuildingExecution), "PlacementCalls", Kind.Transpiler),
         new(TryPlace, typeof(BuildingExecution), "Provenance", Kind.Transpiler),
-        new(Place, typeof(BuildingExecution), "GuardPlacement", Kind.Prefix),
         new(Place, typeof(BuildingExecution), "Receipt", Kind.Transpiler),
         new(Place, typeof(BuildingExecution), "InfinitySelectionGuard", Kind.Transpiler),
         new(AvailablePieces, typeof(BuildingExecution), "InventoryPreview", Kind.Transpiler),
@@ -154,12 +153,15 @@ internal static class BuildingContracts
         var placement = PatchProcessor.GetCurrentInstructions(Place);
         if (BuildingInfinityHammer.HasUnwrappedPrefabCallback(placement))
             throw new NotSupportedException("The active Infinity Hammer prefab callback is unavailable to CraftFrom's initialization cleanup adapter.");
+        var guard = Helper(typeof(BuildingExecution), "GuardPlacement");
+        Exactly(placement, guard, 1);
         var receipt = Helper(typeof(BuildingExecution), "RecordCreation");
         Exactly(placement, receipt, 1);
         int creation = placement.FindIndex(BuildingExecution.IsPieceInstantiation);
         int recorded = placement.FindIndex(i => i.Calls(receipt));
         int creator = placement.FindIndex(i => i.operand is MethodInfo m && m.DeclaringType == typeof(Piece) && m.Name == nameof(Piece.SetCreator));
-        if (creation < 0 || placement.FindIndex(creation + 1, BuildingExecution.IsPieceInstantiation) >= 0 ||
+        if (creation < 0 || placement.FindIndex(i => i.Calls(guard)) >= creation ||
+            placement.FindIndex(creation + 1, BuildingExecution.IsPieceInstantiation) >= 0 ||
             recorded <= creation || creator <= recorded)
             throw new NotSupportedException("The creation receipt no longer precedes native creator/effect callbacks.");
 
