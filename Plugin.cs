@@ -133,20 +133,7 @@ internal sealed partial class Plugin : BaseUnityPlugin
             Logger.LogError($"Could not install crafting patches. {error}");
             return;
         }
-        collectionPatches = new Harmony(Id + ".Collection");
-        try
-        {
-            collectionPatches.CreateClassProcessor(typeof(CookingSlotIdentity)).Patch();
-            collectionPatches.CreateClassProcessor(typeof(CookingDropReceipt)).Patch();
-            collectionPatches.CreateClassProcessor(typeof(CookingCollection)).Patch();
-            if (!CookingDropReceipt.Available) throw new NotSupportedException("CookingStation.SpawnItem output creation changed.");
-            CollectionPatchesReady = true;
-        }
-        catch (Exception error)
-        {
-            collectionPatches.UnpatchSelf();
-            Logger.LogWarning($"Bulk cooking collection is unavailable. {error.GetBaseException().Message}");
-        }
+        SetUpCollectionPatches();
         buildingPatches = new Harmony(Id + ".Building");
         try
         {
@@ -178,8 +165,35 @@ internal sealed partial class Plugin : BaseUnityPlugin
         }
     }
 
+    private void SetUpCollectionPatches()
+    {
+        try
+        {
+            if (collectionPatches == null)
+            {
+                CollectionPatchesReady = false;
+                collectionPatches = new Harmony(Id + ".Collection");
+                collectionPatches.CreateClassProcessor(typeof(CookingSlotIdentity)).Patch();
+                CookingDropReceipt.Install(collectionPatches);
+                collectionPatches.CreateClassProcessor(typeof(CookingCollection)).Patch();
+                // StartupAccelerator builds the wrappers after Chainloader.Start.
+                // Leave collection disabled until Start verifies the original registration.
+                if (CookingDropReceipt.AwaitingStartupAccelerator()) return;
+            }
+            if (!CookingDropReceipt.Available) throw new NotSupportedException("CookingStation.SpawnItem output creation changed.");
+            CollectionPatchesReady = true;
+        }
+        catch (Exception error)
+        {
+            collectionPatches?.UnpatchSelf();
+            collectionPatches = null;
+            Logger.LogWarning($"Bulk cooking collection is unavailable. {error.GetBaseException().Message}");
+        }
+    }
+
     private void Start()
     {
+        if (collectionPatches != null && !CollectionPatchesReady) SetUpCollectionPatches();
         PathOfValheiman.Install();
         CarriedContainers.Install();
         DrawerStorage.Install();
@@ -227,6 +241,7 @@ internal sealed partial class Plugin : BaseUnityPlugin
         EndSession();
         hoverPatches?.UnpatchSelf();
         collectionPatches?.UnpatchSelf();
+        collectionPatches = null;
         buildingPatches?.UnpatchSelf();
         patches?.UnpatchSelf();
         PathOfValheiman.Uninstall();

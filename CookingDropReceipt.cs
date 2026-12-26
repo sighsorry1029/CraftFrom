@@ -22,10 +22,28 @@ internal static class CookingDropReceipt
     private static CookingStation source;
     private static int sourceSlot;
     private static bool receiving;
-    private static bool foundCreation;
-    internal static bool Available => foundCreation &&
+    // Null means Harmony has not run this registration's transpiler yet.
+    private static bool? foundCreation;
+    private static bool Registered =>
         Harmony.GetPatchInfo(Spawn)?.Transpilers.Any(p => p.owner == Plugin.Id + ".Collection" && p.PatchMethod == Recorder) == true;
+    internal static bool Available => foundCreation == true && Registered;
     internal static bool RecordsOutputs() => PatchProcessor.GetCurrentInstructions(Spawn).Count(i => i.Calls(Observe)) == 1;
+
+    internal static void Install(Harmony harmony)
+    {
+        foundCreation = null;
+        harmony.CreateClassProcessor(typeof(CookingDropReceipt)).Patch();
+    }
+
+    internal static bool AwaitingStartupAccelerator()
+    {
+        if (foundCreation.HasValue || !Registered) return false;
+        var wrapper = AccessTools.DeclaredMethod(typeof(Harmony).Assembly.GetType("HarmonyLib.PatchFunctions"), "UpdateWrapper");
+        return wrapper != null && Harmony.GetPatchInfo(wrapper)?.Prefixes.Any(p =>
+            p.owner == "org.bepinex.patchers.startupaccelerator.delayed_patcher" &&
+            p.PatchMethod.Name == "SkipUpdates" &&
+            p.PatchMethod.DeclaringType?.FullName == "StartupAccelerator.StartupAccelerator+InterceptChainloader") == true;
+    }
 
     [HarmonyTranspiler]
     private static IEnumerable<CodeInstruction> RecordCreation(IEnumerable<CodeInstruction> instructions)
@@ -33,7 +51,7 @@ internal static class CookingDropReceipt
         var codes = instructions.ToList();
         var indices = Enumerable.Range(0, codes.Count).Where(i => IsItemInstantiation(codes[i])).ToArray();
         foundCreation = indices.Length == 1;
-        if (foundCreation)
+        if (foundCreation.Value)
         {
             codes.InsertRange(indices[0] + 1, new[] {
                 new CodeInstruction(OpCodes.Ldarg_0), new CodeInstruction(OpCodes.Ldarg_2),

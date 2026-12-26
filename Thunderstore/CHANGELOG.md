@@ -1,3 +1,8 @@
+# 1.0.5
+
+- Fixed bulk collection at cooking stations when StartupAccelerator delays the registration of collection patches.
+- Updated YamlDotNet to 18.1.2.
+
 # 1.0.4
 
 - Fixed a "Building interrupted" warning that could prevent raising ground with materials from nearby chests when Path of Valheiman increased the hoe's working area.
